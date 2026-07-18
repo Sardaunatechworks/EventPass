@@ -25,10 +25,14 @@ function registrationConfirmationHTML(data: {
   eventDate: string;
   eventLocation: string;
   ticketNumber: string;
-  qrImageUrl?: string;
+  qrPayload?: string;
   orgName: string;
   orgColor: string;
 }): string {
+  const qrImageUrl = data.qrPayload
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=${encodeURIComponent(data.qrPayload)}`
+    : undefined;
+
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -51,30 +55,71 @@ function registrationConfirmationHTML(data: {
         <!-- Checkmark -->
         <tr>
           <td style="padding:40px 40px 24px;text-align:center;">
-            <div style="width:64px;height:64px;background:#d1fae5;border-radius:50%;margin:0 auto 20px;display:flex;align-items:center;justify-content:center;line-height:64px;font-size:32px;">✓</div>
+            <div style="width:64px;height:64px;background:#d1fae5;border-radius:50%;margin:0 auto 20px;display:flex;align-items:center;justify-content:center;line-height:64px;font-size:32px;color:#059669;">✓</div>
             <h2 style="margin:0 0 8px;color:#111827;font-size:20px;">Registration Confirmed!</h2>
             <p style="margin:0;color:#6b7280;font-size:15px;">Hi ${data.firstName}, your spot is secured.</p>
           </td>
         </tr>
-        <!-- Event details -->
+        <!-- Visual Ticket -->
         <tr>
           <td style="padding:0 40px 32px;">
-            <div style="background:#f9fafb;border-radius:8px;padding:24px;">
-              <h3 style="margin:0 0 16px;color:#111827;font-size:16px;font-weight:600;">${data.eventTitle}</h3>
-              <table width="100%" cellpadding="0" cellspacing="0">
-                <tr>
-                  <td style="padding:6px 0;color:#6b7280;font-size:13px;width:80px;">📅 Date</td>
-                  <td style="padding:6px 0;color:#374151;font-size:13px;font-weight:500;">${data.eventDate}</td>
-                </tr>
-                <tr>
-                  <td style="padding:6px 0;color:#6b7280;font-size:13px;">📍 Location</td>
-                  <td style="padding:6px 0;color:#374151;font-size:13px;font-weight:500;">${data.eventLocation}</td>
-                </tr>
-                <tr>
-                  <td style="padding:6px 0;color:#6b7280;font-size:13px;">🎫 Ticket</td>
-                  <td style="padding:6px 0;color:#111827;font-size:14px;font-weight:700;font-family:monospace;">${data.ticketNumber}</td>
-                </tr>
-              </table>
+            <div style="border: 2px dashed ${data.orgColor}44; border-radius: 12px; background: #fafafa; overflow: hidden;">
+              <!-- Ticket Header -->
+              <div style="background:${data.orgColor}; padding: 12px 20px; color: #ffffff; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; text-align: center;">
+                Admit One • ${data.orgName}
+              </div>
+              <!-- Ticket Body -->
+              <div style="padding: 24px;">
+                <h3 style="margin: 0 0 16px; color: #111827; font-size: 18px; font-weight: 700; line-height: 1.3; text-align: center;">${data.eventTitle}</h3>
+                
+                <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 20px;">
+                  <tr>
+                    <td style="padding: 6px 0; color: #6b7280; font-size: 13px; width: 90px; font-weight: 500;">📅 Date</td>
+                    <td style="padding: 6px 0; color: #374151; font-size: 13px; font-weight: 600;">${data.eventDate}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 6px 0; color: #6b7280; font-size: 13px; font-weight: 500;">📍 Location</td>
+                    <td style="padding: 6px 0; color: #374151; font-size: 13px; font-weight: 600;">${data.eventLocation}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 6px 0; color: #6b7280; font-size: 13px; font-weight: 500;">👤 Attendee</td>
+                    <td style="padding: 6px 0; color: #374151; font-size: 13px; font-weight: 600;">${data.firstName}</td>
+                  </tr>
+                </table>
+
+                ${qrImageUrl ? `
+                <!-- Ticket Divider -->
+                <div style="border-top: 1px dashed #e5e7eb; margin: 20px 0;"></div>
+
+                <!-- Ticket QR -->
+                <table width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td align="center" style="padding-top: 10px;">
+                      <div style="background: #ffffff; padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; display: inline-block;">
+                        <img src="${qrImageUrl}" alt="QR Ticket Code" width="160" height="160" style="display: block; border: 0;" />
+                      </div>
+                      <div style="margin-top: 8px; font-family: monospace; font-size: 13px; font-weight: 700; color: #4b5563; letter-spacing: 1.5px;">
+                        ${data.ticketNumber}
+                      </div>
+                      <p style="margin: 8px 0 0; color: #9ca3af; font-size: 11px; font-weight: 500;">
+                        Present this QR code at the entrance for verification.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+                ` : `
+                <div style="border-top: 1px dashed #e5e7eb; margin: 20px 0;"></div>
+                <table width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td align="center" style="padding-top: 10px;">
+                      <div style="font-family: monospace; font-size: 15px; font-weight: 700; color: #111827; letter-spacing: 1.5px;">
+                        TICKET: ${data.ticketNumber}
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+                `}
+              </div>
             </div>
           </td>
         </tr>

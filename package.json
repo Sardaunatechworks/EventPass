@@ -10,7 +10,8 @@
     "db:reset": "supabase db reset"
   },
   "devDependencies": {
-    "serve": "^14.2.3"
+    "serve": "^14.2.3",
+    "supabase": "^2.109.1"
   },
   "engines": {
     "node": ">=18.0.0"

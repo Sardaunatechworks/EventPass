@@ -148,6 +148,20 @@ export async function renderRegistrations(container, session, eventId) {
           hidden: (row) => row.status !== 'pending',
         },
         {
+          icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>',
+          label: 'Resend Ticket Email',
+          onClick: async (row) => {
+            try {
+              Toast.info('Sending ticket email...');
+              await RegistrationsService.resendConfirmationEmail(row.id, org.id);
+              Toast.success('Ticket email resent successfully');
+            } catch (err) {
+              Toast.error(err.message);
+            }
+          },
+          hidden: (row) => row.status !== 'confirmed',
+        },
+        {
           icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
           label: 'Cancel',
           onClick: (row) => {
@@ -178,7 +192,7 @@ export async function renderRegistrations(container, session, eventId) {
   container.querySelector('#export-regs-btn').addEventListener('click', async () => {
     try {
       const rows = await RegistrationsService.exportRegistrations(eventId, org.id);
-      downloadCSV(rows, `registrations_${event.title}_${formatDate(new Date(), 'iso')}.csv`);
+      downloadCSV(rows, event.registration_fields || [], `registrations_${event.title}_${formatDate(new Date(), 'iso')}.csv`);
     } catch (err) {
       Toast.error(err.message);
     }
@@ -233,20 +247,72 @@ function showRegistrationDetail(reg, event, org) {
         </div>
       ` : ''}
     `,
-    actions: [{ label: 'Close', class: 'btn-secondary' }],
+    actions: [
+      ...(reg.status === 'confirmed' ? [{
+        label: 'Resend Ticket Email',
+        class: 'btn-primary',
+        closeOnClick: false,
+        onClick: async (e) => {
+          const btn = e.target;
+          const origText = btn.innerHTML;
+          btn.disabled = true;
+          btn.innerHTML = '<span class="loading-spinner sm"></span> Sending...';
+          try {
+            await RegistrationsService.resendConfirmationEmail(reg.id, org.id);
+            Toast.success('Ticket email resent successfully');
+          } catch (err) {
+            Toast.error(err.message);
+          } finally {
+            btn.disabled = false;
+            btn.innerHTML = origText;
+          }
+        }
+      }] : []),
+      { label: 'Close', class: 'btn-secondary' }
+    ],
   });
 }
 
-function downloadCSV(rows, filename) {
-  const headers = ['First Name', 'Last Name', 'Email', 'Phone', 'Organization', 'Job Title', 'Ticket #', 'Status', 'Source', 'Registered At', 'Checked In'];
+function downloadCSV(rows, fields, filename) {
+  const builtins = ['first_name', 'last_name', 'email', 'phone', 'first-name', 'last-name', 'email-address', 'phone-number', 'full-name', 'fullname', 'full_name', 'emailaddress', 'phonenumber', 'phone_number', 'mobile', 'telephone'];
+  const builtinLabels = ['first name', 'last name', 'email', 'phone', 'email address', 'phone number', 'full name', 'telephone', 'mobile number'];
+
+  const customFields = (fields || []).filter(field => {
+    const name = (field.field_name || '').toLowerCase();
+    const label = (field.field_label || '').toLowerCase();
+    return !builtins.includes(name) && !builtinLabels.includes(label);
+  });
+
+  const standardHeaders = ['First Name', 'Last Name', 'Email', 'Phone', 'Organization', 'Job Title', 'Ticket #', 'Status', 'Source', 'Registered At', 'Checked In'];
+  const customHeaders = customFields.map(f => f.field_label || f.field_name);
+  const headers = [...standardHeaders, ...customHeaders];
+
   const csv = [
     headers.join(','),
-    ...rows.map(r => [
-      r.participants?.first_name, r.participants?.last_name, r.participants?.email,
-      r.participants?.phone, r.participants?.organization_name, r.participants?.job_title,
-      r.ticket_number, r.status, r.registration_source, r.created_at,
-      r.attendance?.[0]?.checked_in_at || '',
-    ].map(v => `"${(v || '').toString().replace(/"/g, '""')}"`).join(',')),
+    ...rows.map(r => {
+      const standardValues = [
+        r.participants?.first_name,
+        r.participants?.last_name,
+        r.participants?.email,
+        r.participants?.phone,
+        r.participants?.organization_name,
+        r.participants?.job_title,
+        r.ticket_number,
+        r.status,
+        r.registration_source,
+        r.created_at,
+        r.attendance?.[0]?.checked_in_at || '',
+      ];
+
+      const customValues = customFields.map(field => {
+        const ansObj = (r.registration_answers || []).find(a => a.field_id === field.id);
+        return ansObj?.answer || '';
+      });
+
+      return [...standardValues, ...customValues]
+        .map(v => `"${(v || '').toString().replace(/"/g, '""')}"`)
+        .join(',');
+    }),
   ].join('\n');
 
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

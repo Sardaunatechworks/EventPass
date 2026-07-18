@@ -174,6 +174,7 @@ export const RegistrationsService = {
           eventDate: eventDateStr,
           eventLocation: eventLocationStr,
           ticketNumber: reg.ticket_number,
+          qrPayload: reg.qr_payload,
           orgName: org?.name || 'Organization',
           orgColor: org?.primary_color || '#16A34A',
         });
@@ -211,7 +212,8 @@ export const RegistrationsService = {
       .select(`
         ticket_number, status, registration_source, created_at, is_walk_in,
         participants(first_name, last_name, email, phone, organization_name, job_title),
-        attendance!registration_id(checked_in_at, check_in_method)
+        attendance!registration_id(checked_in_at, check_in_method),
+        registration_answers(field_id, answer)
       `)
       .eq('event_id', eventId)
       .eq('organization_id', orgId)
@@ -254,6 +256,67 @@ export const RegistrationsService = {
     });
 
     return regResult;
+  },
+
+  /**
+   * Resend ticket / registration confirmation email.
+   */
+  async resendConfirmationEmail(registrationId, orgId) {
+    const { data: reg, error } = await supabase
+      .from('registrations')
+      .select(`
+        *,
+        participants(first_name, email),
+        events(title, start_date, end_date, location_name, location_address, is_virtual),
+        organizations(name, primary_color)
+      `)
+      .eq('id', registrationId)
+      .eq('organization_id', orgId)
+      .single();
+
+    if (error) throw new Error(error.message);
+    if (!reg) throw new Error('Registration not found');
+    if (reg.status !== 'confirmed') {
+      throw new Error(`Cannot send ticket email for a registration in '${reg.status}' status`);
+    }
+
+    const event = reg.events;
+    const org = reg.organizations;
+    const p = reg.participants;
+
+    if (!p || !p.email) {
+      throw new Error('Participant email not found');
+    }
+
+    const startDate = new Date(event.start_date).toLocaleDateString('en-US', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+    });
+    const startTime = new Date(event.start_date).toLocaleTimeString('en-US', {
+      hour: '2-digit', minute: '2-digit',
+    });
+    const endTime = event.end_date ? new Date(event.end_date).toLocaleTimeString('en-US', {
+      hour: '2-digit', minute: '2-digit',
+    }) : null;
+    const eventDateStr = startDate + (endTime ? ` · ${startTime} – ${endTime}` : ` at ${startTime}`);
+
+    const eventLocationStr = event.is_virtual
+      ? 'Virtual Event'
+      : ((event.location_name || '') + (event.location_address ? ' · ' + event.location_address : ''));
+
+    await EmailService.sendRegistrationConfirmation({
+      to: p.email,
+      firstName: p.first_name,
+      eventTitle: event.title,
+      eventDate: eventDateStr,
+      eventLocation: eventLocationStr,
+      ticketNumber: reg.ticket_number,
+      qrPayload: reg.qr_payload,
+      orgName: org?.name || 'Organization',
+      orgColor: org?.primary_color || '#16A34A',
+    });
+
+    await AuditService.log(orgId, 'registration.email_resent', 'registration', registrationId);
+    return { success: true };
   },
 };
 

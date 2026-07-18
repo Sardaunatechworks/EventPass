@@ -33,11 +33,11 @@ export const EmailService = {
   /**
    * Send registration confirmation email.
    */
-  async sendRegistrationConfirmation({ to, firstName, eventTitle, eventDate, eventLocation, ticketNumber, orgName, orgColor }) {
+  async sendRegistrationConfirmation({ to, firstName, eventTitle, eventDate, eventLocation, ticketNumber, qrPayload, orgName, orgColor }) {
     return callEmailFunction({
       type: 'registration_confirmed',
       to,
-      data: { firstName, eventTitle, eventDate, eventLocation, ticketNumber, orgName, orgColor },
+      data: { firstName, eventTitle, eventDate, eventLocation, ticketNumber, qrPayload, orgName, orgColor },
     });
   },
 
