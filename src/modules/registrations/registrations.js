@@ -115,7 +115,14 @@ export async function renderRegistrations(container, session, eventId) {
       {
         icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
         label: 'View',
-        onClick: (row) => showRegistrationDetail(row, event, org),
+        onClick: async (row) => {
+          try {
+            const fullReg = await RegistrationsService.getRegistration(row.id, org.id);
+            showRegistrationDetail(fullReg, event, org);
+          } catch (err) {
+            Toast.error('Failed to load registration details: ' + err.message);
+          }
+        },
       },
       {
         icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v8H4V12"/><rect x="2" y="7" width="20" height="5" rx="1"/><path d="M12 22V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>',
