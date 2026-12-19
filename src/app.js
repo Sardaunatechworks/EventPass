@@ -11,6 +11,8 @@ import { Toast } from './components/toast.js';
 import { renderSidebar, updateSidebarActiveLink } from './components/sidebar.js';
 import { renderTopbar } from './components/topbar.js';
 import { Config } from './config.js';
+import { AdminService } from './services/admin.service.js';
+import { FeatureService } from './services/features.service.js';
 
 // Detect recovery flow before Supabase client clears the URL hash
 const initHashParams = new URLSearchParams(window.location.hash.slice(1));
@@ -45,6 +47,7 @@ const modules = {
   login: () => import('./modules/auth/login.js'),
   signup: () => import('./modules/auth/signup.js'),
   admin: () => import('./modules/admin/admin.js'),
+  finances: () => import('./modules/finances/finances.js'),
 };
 
 // ── App Session ───────────────────────────────────────────────
@@ -54,11 +57,13 @@ export const AppSession = {
   org: null,
   currentMember: null,
   permissions: null,
+  isPlatformAdmin: false,
 
-  set({ user, org, member }) {
+  set({ user, org, member, isPlatformAdmin = false }) {
     this.user = user;
     this.org = org;
     this.currentMember = member;
+    this.isPlatformAdmin = Boolean(isPlatformAdmin);
     this.permissions = new PermissionChecker(this);
   },
 
@@ -67,6 +72,7 @@ export const AppSession = {
     this.org = null;
     this.currentMember = null;
     this.permissions = null;
+    this.isPlatformAdmin = false;
   },
 };
 
@@ -90,7 +96,7 @@ router.use(async (path, params, query) => {
   }
 
   if (!AppSession.org) {
-    if (AppSession.user?.email === Config.app.adminEmail) {
+    if (AppSession.isPlatformAdmin || AppSession.user?.email === Config.app.adminEmail) {
       if (path === '/admin') return true;
       router.replace('/admin');
       return false;
@@ -101,7 +107,7 @@ router.use(async (path, params, query) => {
 
   // Route-specific permission checks
   if (path === '/admin') {
-    if (AppSession.user?.email !== Config.app.adminEmail) {
+    if (!AppSession.isPlatformAdmin && AppSession.user?.email !== Config.app.adminEmail) {
       Toast.error('Unauthorized access.');
       router.replace('/');
       return false;
@@ -270,6 +276,11 @@ router
     setPageTitle('Programs');
     renderPrograms(getContentEl(), AppSession);
   })
+  .on('/finances', async () => {
+    const { renderFinances } = await modules.finances();
+    setPageTitle('Finances & Payouts');
+    renderFinances(getContentEl(), AppSession);
+  })
   .notFound((path) => {
     getContentEl().innerHTML = `
       <div class="page-content">
@@ -350,6 +361,11 @@ async function initSession() {
       return;
     }
 
+    let isPlatformAdmin = false;
+    if (user) {
+      isPlatformAdmin = (user.email === Config.app.adminEmail) || (await AdminService.isPlatformAdmin());
+    }
+
     const orgContext = await resolveOrganization(user.id);
 
     if (orgContext && orgContext.suspended) {
@@ -358,10 +374,14 @@ async function initSession() {
       return;
     }
 
+    // Load feature flags for current context
+    await FeatureService.loadFeatures(orgContext?.org?.country || null);
+
     AppSession.set({
       user,
       org: orgContext?.org || null,
       member: orgContext?.member || null,
+      isPlatformAdmin,
     });
 
     buildAppShell();
@@ -376,7 +396,7 @@ async function initSession() {
 
 function buildAppShell() {
   if (!AppSession.org) {
-    if (AppSession.user?.email === Config.app.adminEmail) {
+    if (AppSession.isPlatformAdmin || AppSession.user?.email === Config.app.adminEmail) {
       document.body.innerHTML = `
         <div class="app-shell">
           <div id="sidebar-overlay" class="sidebar-overlay"></div>

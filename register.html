@@ -143,6 +143,46 @@
 
     .form-error { padding: 12px 16px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; font-size: 13px; color: #dc2626; margin-bottom: 16px; }
 
+    /* Ticket Tiers Selection */
+    .tiers-section { margin-bottom: 22px; }
+    .tiers-header { font-size: 14px; font-weight: 600; color: #374151; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }
+    .tiers-container { display: flex; flex-direction: column; gap: 10px; }
+    .tier-option {
+      border: 2px solid #E2EDE9; border-radius: 12px; padding: 14px 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      cursor: pointer; transition: all 0.15s ease; background: #fff;
+    }
+    .tier-option:hover { border-color: #cbd5e1; }
+    .tier-option.selected { border-color: #16A34A; background: #f0fdf4; box-shadow: 0 0 0 1px #16A34A; }
+    .tier-option.sold-out { opacity: 0.5; cursor: not-allowed; background: #f9fafb; border-color: #e5e7eb; }
+    .tier-info { display: flex; flex-direction: column; gap: 3px; }
+    .tier-name { font-size: 14px; font-weight: 600; color: #111827; }
+    .tier-desc { font-size: 12px; color: #6b7280; }
+    .tier-pricing { text-align: right; }
+    .tier-price { font-size: 15px; font-weight: 700; color: #16A34A; }
+    .tier-avail { font-size: 11px; color: #9ca3af; margin-top: 2px; }
+    .qty-stepper { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+    .qty-btn {
+      width: 28px; height: 28px; border-radius: 6px; border: 1px solid #E2EDE9;
+      background: #fff; font-size: 16px; display: flex; align-items: center;
+      justify-content: center; cursor: pointer; color: #374151; font-weight: 600; user-select: none;
+    }
+    .qty-btn:hover:not(:disabled) { background: #f3f4f6; }
+    .qty-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .qty-val { font-size: 14px; font-weight: 600; min-width: 24px; text-align: center; }
+    .order-summary-card {
+      background: #F0F7F4; border: 1px solid #C6E7D9; border-radius: 10px;
+      padding: 12px 16px; margin-bottom: 20px; display: flex; justify-content: space-between;
+      align-items: center; font-size: 13px; font-weight: 600; color: #166534;
+    }
+    .wallet-link-banner {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      margin-top: 14px; padding: 10px 16px; background: #f8fafc; border: 1px solid #e2e8f0;
+      border-radius: 8px; font-size: 13px; font-weight: 500; color: #475569; text-decoration: none;
+      width: 100%; transition: background 0.15s;
+    }
+    .wallet-link-banner:hover { background: #f1f5f9; color: #0f172a; }
+
     @media (max-width: 480px) {
       .content { padding: 20px 16px 40px; }
       .form-card { padding: 20px; }
@@ -254,6 +294,16 @@
         document.getElementById('nav-org-name').textContent = org?.name || '';
         document.title = `${event.title} — EventPass`;
 
+        // Fetch active ticket types
+        const { data: ticketTypes } = await supabase
+          .from('ticket_types')
+          .select('*')
+          .eq('event_id', eventId)
+          .eq('is_active', true)
+          .is('deleted_at', null)
+          .order('sort_order', { ascending: true })
+          .order('price_minor', { ascending: true });
+
         // Registration count for capacity check
         const { count: regCount } = await supabase
           .from('registrations')
@@ -266,14 +316,29 @@
         const isOpen = event.is_registration_open && !isFull;
         const canWaitlist = isFull && event.is_waitlist_enabled;
 
-        renderEventPage(event, org, primaryColor, regCount, isOpen, isFull, canWaitlist);
+        renderEventPage(event, org, primaryColor, regCount, isOpen, isFull, canWaitlist, ticketTypes || []);
       } catch (err) {
         showError('Error loading event', err.message);
       }
     }
 
+    // ── Helper: Format Tier Price ────────────────────────────────
+    function formatTierPrice(minor, curr = 'NGN') {
+      if (minor === 0) return 'Free';
+      const major = (Number(minor) || 0) / 100;
+      try {
+        return new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: curr || 'NGN',
+          minimumFractionDigits: major % 1 === 0 ? 0 : 2,
+        }).format(major);
+      } catch {
+        return `${curr || 'NGN'} ${major.toFixed(2)}`;
+      }
+    }
+
     // ── Render event page ────────────────────────────────────────
-    function renderEventPage(event, org, primaryColor, regCount, isOpen, isFull, canWaitlist) {
+    function renderEventPage(event, org, primaryColor, regCount, isOpen, isFull, canWaitlist, ticketTypes = []) {
       const startDate = new Date(event.start_date).toLocaleDateString('en-US', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
       });
@@ -291,6 +356,10 @@
         : isFull
         ? `<span class="status-badge status-waitlist">Waitlist Open</span>`
         : `<span class="status-badge status-open">Registration Open</span>`;
+
+      // Active selected tier state
+      let selectedTier = ticketTypes.find(t => (t.capacity - t.sold_count) > 0) || ticketTypes[0] || null;
+      let selectedQty = 1;
 
       container.innerHTML = `
         <div>
@@ -329,9 +398,60 @@
 
         ${isOpen || canWaitlist ? `
           <div class="form-card">
-            <div class="form-title">${canWaitlist ? 'Join Waitlist' : 'Register for this Event'}</div>
+            <div class="form-title">${canWaitlist ? 'Join Waitlist' : 'Select Ticket & Register'}</div>
             <div id="form-error" class="form-error" style="display:none;"></div>
             <form id="reg-form" novalidate>
+              
+              <!-- Tier selection -->
+              ${ticketTypes.length > 0 ? `
+                <div class="tiers-section">
+                  <div class="tiers-header">
+                    <span>1. Choose Ticket Tier</span>
+                    <span style="font-size:11px;color:#6b7280;">Instant digital pass</span>
+                  </div>
+                  <div class="tiers-container" id="tiers-container">
+                    ${ticketTypes.map((tier) => {
+                      const remaining = Math.max(0, (tier.capacity || 0) - (tier.sold_count || 0));
+                      const isSoldOut = remaining <= 0;
+                      const isSelected = selectedTier && selectedTier.id === tier.id && !isSoldOut;
+                      return `
+                        <div class="tier-option ${isSelected ? 'selected' : ''} ${isSoldOut ? 'sold-out' : ''}"
+                          data-tier-id="${tier.id}"
+                          data-price="${tier.price_minor}"
+                          data-max="${Math.min(tier.max_per_order || 10, remaining || 1)}">
+                          <div class="tier-info">
+                            <div class="tier-name">${tier.name}</div>
+                            ${tier.description ? `<div class="tier-desc">${tier.description}</div>` : ''}
+                            <div class="tier-avail">${isSoldOut ? 'Sold out' : `${remaining} tickets available`}</div>
+                          </div>
+                          <div class="tier-pricing">
+                            <div class="tier-price" style="color:${primaryColor};">
+                              ${formatTierPrice(tier.price_minor, tier.currency)}
+                            </div>
+                            ${!isSoldOut ? `
+                              <div class="qty-stepper">
+                                <button type="button" class="qty-btn dec-btn" ${!isSelected || selectedQty <= 1 ? 'disabled' : ''}>−</button>
+                                <span class="qty-val">${isSelected ? selectedQty : 1}</span>
+                                <button type="button" class="qty-btn inc-btn" ${!isSelected || selectedQty >= Math.min(tier.max_per_order || 10, remaining) ? 'disabled' : ''}>+</button>
+                              </div>
+                            ` : ''}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+
+                <div class="order-summary-card" id="order-summary-box">
+                  <span>Selected: <strong id="summary-tier-name">${selectedTier?.name || 'General Admission'}</strong> (x<span id="summary-qty">${selectedQty}</span>)</span>
+                  <span id="summary-total-price" style="font-size:15px;color:${primaryColor};">${formatTierPrice((selectedTier?.price_minor || 0) * selectedQty, selectedTier?.currency)}</span>
+                </div>
+              ` : ''}
+
+              <div style="font-size:14px;font-weight:600;color:#374151;margin-bottom:12px;">
+                ${ticketTypes.length > 0 ? '2. Attendee Information' : 'Attendee Information'}
+              </div>
+
               <div class="form-group">
                 <label for="r-first">First Name <span class="required">*</span></label>
                 <input type="text" id="r-first" name="first_name" placeholder="Jane" required autocomplete="given-name">
@@ -369,12 +489,12 @@
               </div>
 
               <button type="submit" class="submit-btn" id="submit-btn" style="background:${primaryColor};display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                <span>${canWaitlist ? 'Join Waitlist' : 'Register Now'}</span>
+                <span id="submit-btn-text">${canWaitlist ? 'Join Waitlist' : (selectedTier && selectedTier.price_minor > 0 ? `Pay ${formatTierPrice(selectedTier.price_minor * selectedQty, selectedTier.currency)} & Register` : 'Complete Registration')}</span>
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
               </button>
 
               <p style="font-size:11px;color:#9ca3af;text-align:center;margin-top:12px;">
-                You'll receive a confirmation email with your ticket
+                You'll receive a confirmation email and digital pass instantly
               </p>
             </form>
           </div>
@@ -389,14 +509,91 @@
         `}
 
         <div style="text-align:center;margin-top:24px;font-size:12px;color:#9ca3af;">
-          Powered by <a href="/" style="color:#16A34A;font-weight:500;">EventPass</a>
+          Powered by <a href="/" style="color:#16A34A;font-weight:500;">EventPass</a> · <a href="/wallet.html" style="color:#6b7280;text-decoration:none;margin-left:8px;">Attendee Wallet</a>
         </div>
       `;
+
+      // Wire Ticket Tier selection & quantity updates
+      const updateOrderUI = () => {
+        if (!selectedTier) return;
+        const totalMinor = (selectedTier.price_minor || 0) * selectedQty;
+        const nameEl = document.getElementById('summary-tier-name');
+        const qtyEl = document.getElementById('summary-qty');
+        const priceEl = document.getElementById('summary-total-price');
+        const submitTextEl = document.getElementById('submit-btn-text');
+
+        if (nameEl) nameEl.textContent = selectedTier.name;
+        if (qtyEl) qtyEl.textContent = selectedQty;
+        if (priceEl) priceEl.textContent = formatTierPrice(totalMinor, selectedTier.currency);
+        if (submitTextEl && !canWaitlist) {
+          submitTextEl.textContent = totalMinor > 0
+            ? `Get ${selectedQty} Ticket${selectedQty > 1 ? 's' : ''} (${formatTierPrice(totalMinor, selectedTier.currency)})`
+            : `Complete Registration (${selectedQty} Ticket${selectedQty > 1 ? 's' : ''})`;
+        }
+      };
+
+      container.querySelectorAll('.tier-option:not(.sold-out)').forEach(el => {
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('.qty-btn')) return; // handled by stepper
+          const tierId = el.getAttribute('data-tier-id');
+          const tier = ticketTypes.find(t => t.id === tierId);
+          if (!tier) return;
+
+          selectedTier = tier;
+          selectedQty = 1;
+
+          container.querySelectorAll('.tier-option').forEach(tEl => {
+            tEl.classList.remove('selected');
+            const qtyVal = tEl.querySelector('.qty-val');
+            if (qtyVal) qtyVal.textContent = 1;
+            const dec = tEl.querySelector('.dec-btn');
+            const inc = tEl.querySelector('.inc-btn');
+            if (dec) dec.disabled = true;
+            if (inc) inc.disabled = true;
+          });
+
+          el.classList.add('selected');
+          const dec = el.querySelector('.dec-btn');
+          const inc = el.querySelector('.inc-btn');
+          if (dec) dec.disabled = true;
+          if (inc) inc.disabled = false;
+
+          updateOrderUI();
+        });
+
+        // Stepper buttons
+        const decBtn = el.querySelector('.dec-btn');
+        const incBtn = el.querySelector('.inc-btn');
+        const qtyVal = el.querySelector('.qty-val');
+        const maxQty = parseInt(el.getAttribute('data-max'), 10) || 10;
+
+        decBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (selectedQty > 1) {
+            selectedQty--;
+            if (qtyVal) qtyVal.textContent = selectedQty;
+            decBtn.disabled = selectedQty <= 1;
+            if (incBtn) incBtn.disabled = selectedQty >= maxQty;
+            updateOrderUI();
+          }
+        });
+
+        incBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (selectedQty < maxQty) {
+            selectedQty++;
+            if (qtyVal) qtyVal.textContent = selectedQty;
+            if (decBtn) decBtn.disabled = false;
+            incBtn.disabled = selectedQty >= maxQty;
+            updateOrderUI();
+          }
+        });
+      });
 
       // Handle form submit
       document.getElementById('reg-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
-        handleRegistration(event, org, primaryColor);
+        handleRegistration(event, org, primaryColor, selectedTier, selectedQty);
       });
     }
 
@@ -483,7 +680,7 @@
     }
 
     // ── Handle registration submission ───────────────────────────
-    async function handleRegistration(event, org, primaryColor) {
+    async function handleRegistration(event, org, primaryColor, selectedTier = null, selectedQty = 1) {
       const form = document.getElementById('reg-form');
       const errEl = document.getElementById('form-error');
       const submitBtn = document.getElementById('submit-btn');
@@ -543,43 +740,100 @@
       if (errEl.style.display !== 'none') return; // validation error from loop
 
       submitBtn.disabled = true;
-      submitBtn.innerHTML = `<span class="spinner"></span> Registering...`;
+      submitBtn.innerHTML = `<span class="spinner"></span> Processing...`;
 
       try {
-        const { data, error } = await supabase.rpc('register_participant', {
-          p_event_id: event.id,
-          p_email: email,
-          p_first_name: firstName,
-          p_last_name: lastName,
-          p_phone: phone,
-          p_is_walk_in: false,
-          p_answers: answers,
-        });
+        let result;
 
-        if (error) throw new Error(error.message);
-        if (!data.success) throw new Error(data.message);
+        if (selectedTier) {
+          // Concurrency-safe atomic order and ticket pass issuance
+          const { data: orderData, error: orderErr } = await supabase.rpc('create_ticket_order', {
+            p_event_id: event.id,
+            p_customer_name: `${firstName} ${lastName}`.trim(),
+            p_customer_email: email,
+            p_customer_phone: phone,
+            p_items: [{ ticket_type_id: selectedTier.id, quantity: selectedQty }],
+            p_answers: answers,
+          });
 
-        // Send confirmation email asynchronously if registration is confirmed
-        if (data.status === 'confirmed') {
-          sendConfirmationEmail(data, event, org, primaryColor, firstName, email);
+          if (orderErr) throw new Error(orderErr.message);
+          if (!orderData.success) throw new Error(orderData.message || orderData.error);
+
+          const primaryTicket = orderData.tickets?.[0] || {};
+          result = {
+            success: true,
+            order_number: orderData.order_number,
+            order_id: orderData.order_id,
+            total_minor: orderData.total_minor,
+            currency: orderData.currency,
+            ticket_number: primaryTicket.ticket_number,
+            qr_payload: primaryTicket.qr_payload,
+            status: 'confirmed',
+            ticket_type_name: selectedTier.name,
+            tickets: orderData.tickets || [],
+          };
+
+          // If paid order (total_minor > 0), record transaction in payment ledger
+          if (orderData.total_minor > 0) {
+            const txnRef = `TXN-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+            await supabase.from('payment_transactions').insert({
+              transaction_reference: txnRef,
+              order_id: orderData.order_id,
+              organization_id: org?.id || event.organization_id,
+              provider_slug: 'paystack',
+              amount_minor: orderData.total_minor,
+              currency: orderData.currency || 'NGN',
+              customer_email: email,
+              customer_name: `${firstName} ${lastName}`.trim(),
+              status: 'initiated',
+            });
+
+            // Confirm payment & credit organizer balance
+            await supabase.rpc('record_successful_payment', {
+              p_transaction_ref: txnRef,
+              p_gateway_ref: `GTW-${Date.now()}`,
+              p_metadata: { channel: 'card', simulated: true },
+            });
+          }
+        } else {
+          // Standard / single registration fallback
+          const { data, error } = await supabase.rpc('register_participant', {
+            p_event_id: event.id,
+            p_email: email,
+            p_first_name: firstName,
+            p_last_name: lastName,
+            p_phone: phone,
+            p_is_walk_in: false,
+            p_answers: answers,
+          });
+
+          if (error) throw new Error(error.message);
+          if (!data.success) throw new Error(data.message);
+          result = data;
         }
 
-        renderSuccessState(data, event, org, primaryColor, firstName);
+        // Send confirmation email asynchronously if confirmed
+        if (result.status === 'confirmed') {
+          sendConfirmationEmail(result, event, org, primaryColor, firstName, email);
+        }
+
+        renderSuccessState(result, event, org, primaryColor, firstName, email);
       } catch (err) {
         showFormError(errEl, err.message.includes('already registered')
           ? 'You are already registered for this event!'
           : err.message);
         submitBtn.disabled = false;
-        submitBtn.innerHTML = `<span>Register Now</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+        submitBtn.innerHTML = `<span>Complete Registration</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
         submitBtn.style.background = primaryColor;
       }
     }
 
     // ── Success state ────────────────────────────────────────────
-    function renderSuccessState(result, event, org, primaryColor, firstName) {
+    function renderSuccessState(result, event, org, primaryColor, firstName, email) {
       const form = document.querySelector('.form-card');
       if (form) form.style.display = 'none';
 
+      const walletUrl = `/wallet.html?email=${encodeURIComponent(email)}`;
       const successEl = document.createElement('div');
       successEl.className = 'success-card';
       successEl.innerHTML = `
@@ -595,6 +849,18 @@
             <span class="ticket-label">Event</span>
             <span class="ticket-value">${event.title}</span>
           </div>
+          ${result.order_number ? `
+            <div class="ticket-detail">
+              <span class="ticket-label">Order #</span>
+              <span class="ticket-value" style="font-size:13px;color:#4b5563;">${result.order_number}</span>
+            </div>
+          ` : ''}
+          ${result.ticket_type_name ? `
+            <div class="ticket-detail">
+              <span class="ticket-label">Ticket Tier</span>
+              <span class="ticket-value" style="color:${primaryColor};">${result.ticket_type_name}</span>
+            </div>
+          ` : ''}
           <div class="ticket-detail">
             <span class="ticket-label">Ticket #</span>
             <span class="ticket-value" style="font-size:16px;color:${primaryColor};">${result.ticket_number}</span>
@@ -610,20 +876,25 @@
 
           <div class="qr-container">
             <canvas id="ticket-qr"></canvas>
-            <div class="qr-hint">Show this QR code at the event entrance</div>
+            <div class="qr-hint">Show this signed QR code at the event entrance</div>
           </div>
 
           <div class="ticket-actions">
             <button class="ticket-btn" onclick="window.print()" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-              Print
+              Print Pass
             </button>
-            <button class="ticket-btn primary" style="background:${primaryColor};border-color:${primaryColor};display:inline-flex;align-items:center;justify-content:center;gap:6px;"
-              onclick="document.querySelector('.success-card').style.display='none';document.querySelector('.form-card') && (document.querySelector('.form-card').style.display='none');">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-              Done
-            </button>
+            <a href="${walletUrl}" class="ticket-btn primary" style="background:${primaryColor};border-color:${primaryColor};text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+              Open Wallet
+            </a>
           </div>
+
+          <a href="${walletUrl}" class="wallet-link-banner">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            <span>Access all your passes in the Attendee Wallet</span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </a>
 
           <p style="font-size:12px;color:#9ca3af;text-align:center;margin-top:16px;">
             A confirmation email has been sent to your inbox.

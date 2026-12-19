@@ -157,15 +157,40 @@ export function formatPhone(phone) {
 }
 
 /**
- * Returns a human-readable event status badge config.
+ * Format currency given minor units (e.g. 500000 cents/kobo = 5000.00).
+ */
+export function formatMinorCurrency(minorAmount, currency = 'NGN', { showFree = true } = {}) {
+  if (minorAmount === 0 && showFree) return 'Free';
+  const majorAmount = (Number(minorAmount) || 0) / 100;
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: currency || 'NGN',
+      minimumFractionDigits: majorAmount % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(majorAmount);
+  } catch {
+    return `${currency || 'NGN'} ${majorAmount.toFixed(2)}`;
+  }
+}
+
+/**
+ * Returns a human-readable event or order status badge config.
  */
 export function getStatusConfig(status, type = 'event') {
   const configs = {
     event: {
-      draft:     { label: 'Draft',     class: 'badge-gray'   },
-      published: { label: 'Published', class: 'badge-green'  },
-      ended:     { label: 'Ended',     class: 'badge-blue'   },
-      archived:  { label: 'Archived',  class: 'badge-orange' },
+      draft:          { label: 'Draft',          class: 'badge-gray'   },
+      pending_review: { label: 'Pending Review', class: 'badge-yellow' },
+      published:      { label: 'Published',      class: 'badge-green'  },
+      sales_paused:   { label: 'Sales Paused',   class: 'badge-orange' },
+      sold_out:       { label: 'Sold Out',       class: 'badge-purple' },
+      ongoing:        { label: 'Ongoing',        class: 'badge-green'  },
+      completed:      { label: 'Completed',      class: 'badge-blue'   },
+      ended:          { label: 'Ended',          class: 'badge-blue'   },
+      postponed:      { label: 'Postponed',      class: 'badge-yellow' },
+      cancelled:      { label: 'Cancelled',      class: 'badge-red'    },
+      archived:       { label: 'Archived',       class: 'badge-gray'   },
     },
     registration: {
       pending:    { label: 'Pending',    class: 'badge-yellow' },
@@ -173,6 +198,13 @@ export function getStatusConfig(status, type = 'event') {
       cancelled:  { label: 'Cancelled',  class: 'badge-red'    },
       waitlisted: { label: 'Waitlisted', class: 'badge-blue'   },
       rejected:   { label: 'Rejected',   class: 'badge-red'    },
+    },
+    order: {
+      pending:   { label: 'Pending',   class: 'badge-yellow' },
+      completed: { label: 'Completed', class: 'badge-green'  },
+      failed:    { label: 'Failed',    class: 'badge-red'    },
+      refunded:  { label: 'Refunded',  class: 'badge-purple' },
+      cancelled: { label: 'Cancelled', class: 'badge-gray'   },
     },
     attendance: {
       checked_in:  { label: 'Checked In',  class: 'badge-green' },
@@ -193,7 +225,8 @@ export function renderStatusBadge(status, type = 'event') {
 }
 
 export default {
-  formatDate, formatDateRange, formatNumber, formatCurrency,
+  formatDate, formatDateRange, formatNumber, formatCurrency, formatMinorCurrency,
   formatPercent, truncate, slugify, getInitials, formatPhone,
   getStatusConfig, renderStatusBadge,
 };
+

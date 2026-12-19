@@ -42,5 +42,19 @@ export const AdminService = {
     const { data, error } = await supabase.rpc('list_platform_audit_logs');
     if (error) throw new Error(error.message);
     return data || [];
+  },
+
+  /**
+   * Check if current user is an authorized platform administrator
+   */
+  async isPlatformAdmin() {
+    try {
+      const { data, error } = await supabase.rpc('is_platform_admin');
+      if (error) return false;
+      return Boolean(data);
+    } catch {
+      return false;
+    }
   }
 };
+

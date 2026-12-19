@@ -51,7 +51,7 @@ serve(async (req: Request) => {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 
     const body = await req.json();
-    const { qr_payload, event_id, method = 'qr' } = body;
+    const { qr_payload, event_id, method = 'qr', gate_id = null, device_identifier = null } = body;
 
     if (!qr_payload || !event_id) {
       return new Response(JSON.stringify({
@@ -123,6 +123,8 @@ serve(async (req: Request) => {
         p_event_id: event_id,
         p_method: method,
         p_device_info: req.headers.get('user-agent') || null,
+        p_gate_id: gate_id,
+        p_device_identifier: device_identifier,
       });
 
     if (error) {

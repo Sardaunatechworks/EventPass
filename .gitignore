@@ -16,3 +16,6 @@ yarn-error.log*
 # System Files
 .DS_Store
 Thumbs.db
+
+# Supabase CLI local cache
+supabase/.temp/

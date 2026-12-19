@@ -37,25 +37,26 @@ export async function renderEvents(container, session) {
         sortKey: 'title',
         render: (row) => `
           <div>
-            <a href="#/events/${row.id}" class="font-medium" style="color:var(--color-text);text-decoration:none;"
-              onmouseover="this.style.color='var(--color-primary)'"
-              onmouseout="this.style.color='var(--color-text)'"
-            >${row.title}</a>
-            ${row.programs?.name ? `<div class="text-xs text-muted">${row.programs.name}</div>` : ''}
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+              ${row.countries?.flag_emoji ? `<span title="${row.countries.name}" style="font-size:15px;">${row.countries.flag_emoji}</span>` : ''}
+              <a href="#/events/${row.id}" class="font-medium" style="color:var(--color-text);text-decoration:none;"
+                onmouseover="this.style.color='var(--color-primary)'"
+                onmouseout="this.style.color='var(--color-text)'"
+              >${row.title}</a>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${row.event_categories?.name ? `<span class="badge badge-neutral" style="font-size:10px;padding:1px 6px;">${row.event_categories.name}</span>` : ''}
+              ${row.event_format === 'virtual' ? '<span class="badge badge-blue" style="font-size:10px;padding:1px 6px;">Virtual</span>' : (row.event_format === 'hybrid' ? '<span class="badge badge-purple" style="font-size:10px;padding:1px 6px;">Hybrid</span>' : '')}
+              ${row.programs?.name ? `<span class="text-xs text-muted">• ${row.programs.name}</span>` : ''}
+            </div>
           </div>
         `,
       },
       {
         key: 'status',
         label: 'Status',
-        type: 'badge',
-        badgeConfig: (v) => ({
-          draft:     { label: 'Draft',     class: 'badge-gray' },
-          published: { label: 'Published', class: 'badge-green' },
-          ended:     { label: 'Ended',     class: 'badge-blue' },
-          archived:  { label: 'Archived',  class: 'badge-orange' },
-        }[v] || { label: v, class: 'badge-gray' }),
-        width: '100px',
+        render: (row) => renderStatusBadge(row.status),
+        width: '120px',
       },
       {
         key: 'start_date',
@@ -67,9 +68,15 @@ export async function renderEvents(container, session) {
       {
         key: 'location_name',
         label: 'Venue',
-        render: (row) => row.is_virtual
-          ? '<span class="badge badge-blue" style="display:inline-flex;align-items:center;gap:4px;"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> Virtual</span>'
-          : `<span class="text-sm text-secondary truncate">${row.location_name || '—'}</span>`,
+        render: (row) => {
+          if (row.event_format === 'virtual' || (!row.location_name && row.is_virtual)) {
+            return '<span class="badge badge-blue" style="display:inline-flex;align-items:center;gap:4px;">💻 Virtual</span>';
+          }
+          if (row.event_format === 'hybrid') {
+            return `<span class="text-sm text-secondary truncate">🏛️ ${row.location_name || 'In-Person'} + Virtual</span>`;
+          }
+          return `<span class="text-sm text-secondary truncate">${row.location_name || '—'}</span>`;
+        },
         width: '180px',
       },
       {
@@ -96,8 +103,14 @@ export async function renderEvents(container, session) {
         label: 'Status',
         options: [
           { value: 'draft', label: 'Draft' },
+          { value: 'pending_review', label: 'Pending Review' },
           { value: 'published', label: 'Published' },
-          { value: 'ended', label: 'Ended' },
+          { value: 'sales_paused', label: 'Sales Paused' },
+          { value: 'sold_out', label: 'Sold Out' },
+          { value: 'ongoing', label: 'Ongoing' },
+          { value: 'completed', label: 'Completed' },
+          { value: 'postponed', label: 'Postponed' },
+          { value: 'cancelled', label: 'Cancelled' },
           { value: 'archived', label: 'Archived' },
         ],
       },

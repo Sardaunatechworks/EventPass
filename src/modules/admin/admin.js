@@ -3,14 +3,19 @@
 // Platform Super Admin Dashboard — tabbed layout, KPIs, Chart.js, Orgs, Audit Logs
 // ============================================================
 import { AdminService } from '../../services/admin.service.js';
+import { FeatureService } from '../../services/features.service.js';
+import { CountryService } from '../../services/countries.service.js';
 import { DataTable } from '../../components/table.js';
 import { Toast } from '../../components/toast.js';
+import { openModal, confirmModal } from '../../components/modal.js';
 import { icon } from '../../utils/icons.js';
-import { formatNumber } from '../../utils/formatters.js';
+import { formatNumber, formatDate } from '../../utils/formatters.js';
 
 let chartInstance = null;
 let cachedOrgs = null;
 let cachedLogs = null;
+let cachedFeatures = null;
+let cachedCountries = null;
 
 /**
  * Load Chart.js dynamically from CDN.
@@ -148,6 +153,21 @@ export async function renderAdmin(container, session) {
       .badge-action-btn:hover {
         opacity: 0.8;
       }
+
+      /* Features & Country Styles */
+      .feature-cat-badge {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 2px 8px;
+        border-radius: 9999px;
+      }
+      .cat-core { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+      .cat-discovery { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
+      .cat-operations { background: #ccfbf1; color: #0f766e; border: 1px solid #99f6e4; }
+      .cat-growth { background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; }
+      .cat-finance { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
     </style>
 
     <div class="admin-container">
@@ -163,6 +183,14 @@ export async function renderAdmin(container, session) {
         <button class="admin-tab-btn active" data-tab="dashboard" role="tab" aria-selected="true">
           ${icon('dashboard')}
           <span>Dashboard</span>
+        </button>
+        <button class="admin-tab-btn" data-tab="features" role="tab" aria-selected="false">
+          ${icon('settings')}
+          <span>Feature Flags</span>
+        </button>
+        <button class="admin-tab-btn" data-tab="countries" role="tab" aria-selected="false">
+          ${icon('globe')}
+          <span>Countries</span>
         </button>
         <button class="admin-tab-btn" data-tab="organizations" role="tab" aria-selected="false">
           ${icon('building')}
@@ -222,12 +250,22 @@ export async function renderAdmin(container, session) {
         </div>
       </div>
 
-      <!-- 2. Organizations Tab -->
+      <!-- 2. Feature Flags Tab -->
+      <div class="admin-panel" id="panel-features" role="tabpanel">
+        <div id="features-panel-container"></div>
+      </div>
+
+      <!-- 3. Countries Tab -->
+      <div class="admin-panel" id="panel-countries" role="tabpanel">
+        <div id="countries-panel-container"></div>
+      </div>
+
+      <!-- 4. Organizations Tab -->
       <div class="admin-panel" id="panel-organizations" role="tabpanel">
         <div id="organizations-table-container"></div>
       </div>
 
-      <!-- 3. Logs Tab -->
+      <!-- 5. Logs Tab -->
       <div class="admin-panel" id="panel-logs" role="tabpanel">
         <div id="logs-table-container"></div>
       </div>
@@ -278,9 +316,11 @@ async function initDashboard(container) {
     Toast.error('Failed to load platform stats.');
   }
 
-  // 2. Fetch and render data tables
+  // 2. Fetch and render data tables & panels
   renderOrgsTable(container.querySelector('#organizations-table-container'));
   renderLogsTable(container.querySelector('#logs-table-container'));
+  renderFeaturesPanel(container.querySelector('#features-panel-container'));
+  renderCountriesPanel(container.querySelector('#countries-panel-container'));
 
   // 3. Render chart
   updateChartData();
@@ -607,3 +647,484 @@ function renderLogsTable(container) {
 
   table.render();
 }
+
+// ────────────────────────────────────────────────────────────
+// Features Management Switchboard Panel
+// ────────────────────────────────────────────────────────────
+async function renderFeaturesPanel(container) {
+  if (!container) return;
+
+  container.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:center;padding:40px;">
+      <div class="loading-spinner"></div>
+    </div>
+  `;
+
+  try {
+    cachedFeatures = await FeatureService.getFeaturesForAdmin();
+    renderFeaturesView();
+  } catch (err) {
+    console.error('[Admin] Features loading error:', err);
+    container.innerHTML = `
+      <div class="card p-4 text-center">
+        <p class="text-secondary">Failed to load platform features.</p>
+        <button class="btn btn-primary btn-sm mt-2" id="retry-features-btn">Retry</button>
+      </div>
+    `;
+    container.querySelector('#retry-features-btn')?.addEventListener('click', () => renderFeaturesPanel(container));
+  }
+
+  function renderFeaturesView() {
+    let currentCategory = 'all';
+    let searchQuery = '';
+
+    function filterFeatures() {
+      return (cachedFeatures || []).filter(f => {
+        const matchesCategory = currentCategory === 'all' || f.category === currentCategory;
+        const matchesSearch = !searchQuery || 
+          f.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          f.feature_key.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (f.description && f.description.toLowerCase().includes(searchQuery.toLowerCase()));
+        return matchesCategory && matchesSearch;
+      });
+    }
+
+    function renderContent() {
+      const filtered = filterFeatures();
+      const totalCount = (cachedFeatures || []).length;
+      const enabledCount = (cachedFeatures || []).filter(f => f.enabled).length;
+
+      container.innerHTML = `
+        <div style="margin-bottom:var(--space-6);">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:16px;margin-bottom:var(--space-5);">
+            <div>
+              <h2 style="font-size:20px;font-weight:700;margin-bottom:4px;">Platform Feature Switches</h2>
+              <p style="font-size:13px;color:var(--color-text-3);">
+                Admin-controlled release switchboard. Deployed capabilities can be released selectively without redeploying code.
+              </p>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-secondary btn-sm" id="view-feature-audit-btn" style="display:flex;align-items:center;gap:6px;">
+                ${icon('reports')}
+                <span>Audit History</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" id="refresh-features-btn" style="display:flex;align-items:center;gap:6px;">
+                ${icon('refresh')}
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Feature metrics -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;margin-bottom:20px;">
+            <div class="card p-3" style="border-left:3px solid var(--color-primary);">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--color-text-3);">Total Catalog</div>
+              <div style="font-size:22px;font-weight:800;color:var(--color-text);">${totalCount}</div>
+            </div>
+            <div class="card p-3" style="border-left:3px solid #16A34A;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--color-text-3);">Globally Active</div>
+              <div style="font-size:22px;font-weight:800;color:#16A34A;">${enabledCount}</div>
+            </div>
+            <div class="card p-3" style="border-left:3px solid #64748B;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--color-text-3);">Disabled (Gated)</div>
+              <div style="font-size:22px;font-weight:800;color:#64748B;">${totalCount - enabledCount}</div>
+            </div>
+          </div>
+
+          <!-- Filter & Search Toolbar -->
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;background:var(--color-surface);border:1px solid var(--color-border);padding:12px 16px;border-radius:var(--radius-lg);margin-bottom:20px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${['all', 'core', 'discovery', 'operations', 'growth', 'finance'].map(cat => `
+                <button
+                  class="btn btn-sm ${currentCategory === cat ? 'btn-primary' : 'btn-secondary'}"
+                  data-cat="${cat}"
+                  style="text-transform:capitalize;font-size:12px;padding:4px 10px;"
+                >${cat}</button>
+              `).join('')}
+            </div>
+            <div style="position:relative;min-width:240px;">
+              <input
+                type="text"
+                id="feature-search-input"
+                class="form-control"
+                placeholder="Search feature key or name..."
+                value="${searchQuery}"
+                style="height:36px;font-size:13px;padding-left:32px;"
+              />
+              <span style="position:absolute;left:10px;top:10px;color:var(--color-text-3);pointer-events:none;">
+                ${icon('search', 'icon-sm')}
+              </span>
+            </div>
+          </div>
+
+          <!-- Feature Cards Grid -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(320px, 1fr));gap:16px;">
+            ${filtered.length === 0 ? `
+              <div style="grid-column:1/-1;" class="empty-state">
+                <div class="empty-state-title">No matching features found</div>
+                <div class="empty-state-text">Try adjusting your category filter or search query.</div>
+              </div>
+            ` : filtered.map(f => {
+              const catClass = `cat-${f.category || 'core'}`;
+              return `
+                <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;border:1px solid var(--color-border);border-radius:12px;padding:16px;box-shadow:var(--shadow-xs);">
+                  <div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                      <span class="feature-cat-badge ${catClass}">${f.category}</span>
+                      <span class="badge ${f.enabled ? 'badge-success' : 'badge-neutral'}">
+                        ${f.enabled ? 'ACTIVE (ON)' : 'DISABLED (OFF)'}
+                      </span>
+                    </div>
+
+                    <h3 style="font-size:15px;font-weight:700;color:var(--color-text);margin-bottom:4px;">${f.name}</h3>
+                    <div style="margin-bottom:8px;">
+                      <code style="font-size:11px;background:var(--color-surface-2);color:var(--color-primary);padding:2px 6px;border-radius:4px;border:1px solid var(--color-border);">${f.feature_key}</code>
+                    </div>
+                    <p style="font-size:13px;color:var(--color-text-3);line-height:1.45;margin-bottom:16px;">
+                      ${f.description || 'No description provided.'}
+                    </p>
+                  </div>
+
+                  <div style="display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--color-border);padding-top:12px;margin-top:auto;">
+                    <div style="font-size:11px;color:var(--color-text-3);">
+                      ${f.is_core ? '🛡️ Protected Core' : (f.country_overrides_count > 0 ? `🌍 ${f.country_overrides_count} overrides` : '🌐 Global switch')}
+                    </div>
+                    <div>
+                      ${f.is_core ? `
+                        <button class="btn btn-secondary btn-sm" disabled style="opacity:0.6;cursor:not-allowed;" title="Core features cannot be disabled">
+                          Core Protected
+                        </button>
+                      ` : `
+                        <button
+                          class="btn btn-sm ${f.enabled ? 'btn-danger' : 'btn-primary'} toggle-feature-btn"
+                          data-key="${f.feature_key}"
+                          data-enabled="${f.enabled}"
+                          data-name="${f.name}"
+                        >
+                          ${f.enabled ? 'Disable Feature' : 'Enable Feature'}
+                        </button>
+                      `}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      // Event listeners
+      container.querySelectorAll('button[data-cat]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          currentCategory = btn.dataset.cat;
+          renderContent();
+        });
+      });
+
+      const searchInput = container.querySelector('#feature-search-input');
+      searchInput?.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        renderContent();
+      });
+
+      container.querySelector('#refresh-features-btn')?.addEventListener('click', async () => {
+        try {
+          cachedFeatures = await FeatureService.getFeaturesForAdmin();
+          Toast.success('Features list refreshed.');
+          renderContent();
+        } catch (e) {
+          Toast.error(e.message);
+        }
+      });
+
+      container.querySelector('#view-feature-audit-btn')?.addEventListener('click', showFeatureAuditModal);
+
+      container.querySelectorAll('.toggle-feature-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.key;
+          const currentEnabled = btn.dataset.enabled === 'true';
+          const name = btn.dataset.name;
+          const targetState = !currentEnabled;
+
+          openModal({
+            title: targetState ? `Enable "${name}"?` : `Disable "${name}"?`,
+            content: `
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <p style="font-size:14px;color:var(--color-text-2);">
+                  ${targetState 
+                    ? `Enabling <strong>${name}</strong> (<code>${key}</code>) will make this module live globally across EventPass.` 
+                    : `Disabling <strong>${name}</strong> (<code>${key}</code>) will immediately restrict user access. Existing records and data will be safely preserved.`}
+                </p>
+                <div class="form-group">
+                  <label style="font-size:12px;font-weight:600;">Reason for Audit Log (optional)</label>
+                  <input type="text" id="toggle-reason-input" class="form-control" placeholder="e.g. Scheduled feature release or maintenance..." />
+                </div>
+              </div>
+            `,
+            actions: [
+              { label: 'Cancel', class: 'btn-secondary' },
+              {
+                label: targetState ? 'Enable Feature' : 'Disable Feature',
+                class: targetState ? 'btn-primary' : 'btn-danger',
+                closeOnClick: true,
+                onClick: async () => {
+                  const reason = document.getElementById('toggle-reason-input')?.value || null;
+                  try {
+                    await FeatureService.toggleFeature(key, targetState, reason);
+                    Toast.success(`Feature "${name}" is now ${targetState ? 'ENABLED' : 'DISABLED'}.`);
+                    cachedFeatures = await FeatureService.getFeaturesForAdmin();
+                    renderContent();
+                  } catch (err) {
+                    Toast.error(err.message || 'Failed to toggle feature.');
+                  }
+                }
+              }
+            ]
+          });
+        });
+      });
+    }
+
+    renderContent();
+  }
+
+  async function showFeatureAuditModal() {
+    try {
+      const logs = await FeatureService.getAuditLogs(30);
+      const rowsHTML = logs.length === 0 
+        ? `<tr><td colspan="5" class="text-center text-muted py-4">No feature modifications recorded yet.</td></tr>`
+        : logs.map(l => `
+          <tr>
+            <td style="font-size:12px;color:var(--color-text-3);">${formatDate(l.created_at)}</td>
+            <td><code style="font-size:11px;">${l.feature_key}</code></td>
+            <td><span class="badge ${l.action.includes('toggled') ? 'badge-primary' : 'badge-neutral'}">${l.action}</span></td>
+            <td style="font-size:12px;">${l.actor?.email || 'Admin'}</td>
+            <td style="font-size:12px;color:var(--color-text-3);">${l.metadata?.reason || '—'}</td>
+          </tr>
+        `).join('');
+
+      openModal({
+        title: 'Feature Flags Audit History',
+        size: 'lg',
+        content: `
+          <div style="max-height:60vh;overflow-y:auto;">
+            <table class="table" style="width:100%;font-size:13px;">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Feature Key</th>
+                  <th>Action</th>
+                  <th>Actor</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHTML}
+              </tbody>
+            </table>
+          </div>
+        `,
+        actions: [{ label: 'Close', class: 'btn-secondary' }]
+      });
+    } catch (err) {
+      Toast.error('Failed to load audit history: ' + err.message);
+    }
+  }
+}
+
+// ────────────────────────────────────────────────────────────
+// Pan-African Country Management Panel
+// ────────────────────────────────────────────────────────────
+async function renderCountriesPanel(container) {
+  if (!container) return;
+
+  container.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:center;padding:40px;">
+      <div class="loading-spinner"></div>
+    </div>
+  `;
+
+  try {
+    cachedCountries = await CountryService.getAllCountriesAdmin();
+    renderCountriesView();
+  } catch (err) {
+    console.error('[Admin] Countries loading error:', err);
+    container.innerHTML = `
+      <div class="card p-4 text-center">
+        <p class="text-secondary">Failed to load Pan-African countries.</p>
+        <button class="btn btn-primary btn-sm mt-2" id="retry-countries-btn">Retry</button>
+      </div>
+    `;
+    container.querySelector('#retry-countries-btn')?.addEventListener('click', () => renderCountriesPanel(container));
+  }
+
+  function renderCountriesView() {
+    const activeCount = (cachedCountries || []).filter(c => c.status === 'active').length;
+    const betaCount = (cachedCountries || []).filter(c => c.status === 'beta').length;
+    const testCount = (cachedCountries || []).filter(c => c.status === 'internal_testing').length;
+
+    container.innerHTML = `
+      <div style="margin-bottom:var(--space-6);">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:16px;margin-bottom:var(--space-5);">
+          <div>
+            <h2 style="font-size:20px;font-weight:700;margin-bottom:4px;">Pan-African Country Management</h2>
+            <p style="font-size:13px;color:var(--color-text-3);">
+              Configure country-specific activation, currencies, timezones, and regional event/payment permissions.
+            </p>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="refresh-countries-btn" style="display:flex;align-items:center;gap:6px;">
+            ${icon('refresh')}
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;margin-bottom:20px;">
+          <div class="card p-3" style="border-left:3px solid #16A34A;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--color-text-3);">Active Markets</div>
+            <div style="font-size:22px;font-weight:800;color:#16A34A;">${activeCount}</div>
+          </div>
+          <div class="card p-3" style="border-left:3px solid #2563EB;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--color-text-3);">Beta Markets</div>
+            <div style="font-size:22px;font-weight:800;color:#2563EB;">${betaCount}</div>
+          </div>
+          <div class="card p-3" style="border-left:3px solid #D97706;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--color-text-3);">Internal Testing</div>
+            <div style="font-size:22px;font-weight:800;color:#D97706;">${testCount}</div>
+          </div>
+        </div>
+
+        <div class="card" style="border:1px solid var(--color-border);border-radius:12px;overflow:hidden;">
+          <table class="table" style="width:100%;font-size:13px;">
+            <thead>
+              <tr>
+                <th>Country</th>
+                <th>ISO</th>
+                <th>Phone</th>
+                <th>Currency</th>
+                <th>Timezone</th>
+                <th>Status</th>
+                <th>Operations</th>
+                <th style="text-align:right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(cachedCountries || []).map(c => {
+                const statusBadge = {
+                  active: 'badge-success',
+                  beta: 'badge-primary',
+                  internal_testing: 'badge-warning',
+                  disabled: 'badge-neutral',
+                  maintenance: 'badge-danger',
+                }[c.status] || 'badge-neutral';
+
+                return `
+                  <tr>
+                    <td style="font-weight:600;">
+                      <span style="font-size:18px;margin-right:6px;">${c.flag_emoji || '🌍'}</span>
+                      ${c.name}
+                    </td>
+                    <td><code>${c.iso_code}</code></td>
+                    <td style="color:var(--color-text-3);">${c.phone_code}</td>
+                    <td><strong>${c.currency_code}</strong> (${c.currency_symbol})</td>
+                    <td style="color:var(--color-text-3);font-size:12px;">${c.timezone}</td>
+                    <td><span class="badge ${statusBadge}" style="text-transform:uppercase;font-size:11px;">${c.status.replace('_', ' ')}</span></td>
+                    <td style="font-size:12px;">
+                      <div style="display:flex;gap:6px;">
+                        <span class="badge ${c.event_creation_enabled ? 'badge-success' : 'badge-neutral'}" style="font-size:10px;">
+                          Events: ${c.event_creation_enabled ? 'YES' : 'NO'}
+                        </span>
+                        <span class="badge ${c.payments_enabled ? 'badge-success' : 'badge-neutral'}" style="font-size:10px;">
+                          Pay: ${c.payments_enabled ? 'YES' : 'NO'}
+                        </span>
+                      </div>
+                    </td>
+                    <td style="text-align:right;">
+                      <button class="btn btn-secondary btn-sm configure-country-btn" data-iso="${c.iso_code}">
+                        Configure
+                      </button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    container.querySelector('#refresh-countries-btn')?.addEventListener('click', async () => {
+      try {
+        cachedCountries = await CountryService.getAllCountriesAdmin();
+        Toast.success('Country list refreshed.');
+        renderCountriesView();
+      } catch (e) {
+        Toast.error(e.message);
+      }
+    });
+
+    container.querySelectorAll('.configure-country-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const iso = btn.dataset.iso;
+        const country = (cachedCountries || []).find(c => c.iso_code === iso);
+        if (!country) return;
+
+        openModal({
+          title: `Configure ${country.flag_emoji || ''} ${country.name}`,
+          content: `
+            <div style="display:flex;flex-direction:column;gap:16px;">
+              <div class="form-group">
+                <label style="font-size:13px;font-weight:600;">Market Status</label>
+                <select id="country-status-select" class="form-control">
+                  <option value="active" ${country.status === 'active' ? 'selected' : ''}>Active (Public Launch)</option>
+                  <option value="beta" ${country.status === 'beta' ? 'selected' : ''}>Beta (Early Access)</option>
+                  <option value="internal_testing" ${country.status === 'internal_testing' ? 'selected' : ''}>Internal Testing</option>
+                  <option value="maintenance" ${country.status === 'maintenance' ? 'selected' : ''}>Maintenance</option>
+                  <option value="disabled" ${country.status === 'disabled' ? 'selected' : ''}>Disabled</option>
+                </select>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--color-surface-2);border-radius:8px;">
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                  <input type="checkbox" id="country-event-creation" ${country.event_creation_enabled ? 'checked' : ''} />
+                  <span><strong>Event Creation Enabled:</strong> Allow organizers to publish events in this market</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                  <input type="checkbox" id="country-payments" ${country.payments_enabled ? 'checked' : ''} />
+                  <span><strong>Payments Enabled:</strong> Allow attendees to buy paid tickets in ${country.currency_code}</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                  <input type="checkbox" id="country-organizer-reg" ${country.organizer_registration_enabled ? 'checked' : ''} />
+                  <span><strong>Organizer Registration:</strong> Allow new organizations to sign up with this country</span>
+                </label>
+              </div>
+            </div>
+          `,
+          actions: [
+            { label: 'Cancel', class: 'btn-secondary' },
+            {
+              label: 'Save Configuration',
+              class: 'btn-primary',
+              closeOnClick: true,
+              onClick: async () => {
+                const status = document.getElementById('country-status-select').value;
+                const eventCreation = document.getElementById('country-event-creation').checked;
+                const payments = document.getElementById('country-payments').checked;
+                const orgReg = document.getElementById('country-organizer-reg').checked;
+
+                try {
+                  await CountryService.updateCountryStatus(country.iso_code, status, eventCreation, payments, orgReg);
+                  Toast.success(`Updated settings for ${country.name}.`);
+                  cachedCountries = await CountryService.getAllCountriesAdmin();
+                  renderCountriesView();
+                } catch (err) {
+                  Toast.error(err.message || 'Failed to update country settings.');
+                }
+              }
+            }
+          ]
+        });
+      });
+    });
+  }
+}
+

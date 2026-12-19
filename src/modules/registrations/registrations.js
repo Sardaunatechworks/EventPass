@@ -61,7 +61,21 @@ export async function renderRegistrations(container, session, eventId) {
         key: 'ticket_number',
         label: 'Ticket',
         render: (row) => `<span class="text-mono text-xs">${row.ticket_number}</span>`,
-        width: '170px',
+        width: '150px',
+      },
+      {
+        label: 'Tier & Order',
+        render: (row) => {
+          const tierName = row.ticket_types?.name || 'General Admission';
+          const orderNum = row.orders?.order_number || '';
+          return `
+            <div>
+              <span class="badge badge-purple" style="font-size:11px;">${tierName}</span>
+              ${orderNum ? `<div class="text-xs text-muted text-mono" style="margin-top:2px;">${orderNum}</div>` : ''}
+            </div>
+          `;
+        },
+        width: '160px',
       },
       {
         key: 'status',
@@ -222,9 +236,14 @@ function showRegistrationDetail(reg, event, org) {
           ${p?.phone ? `<div class="text-sm text-muted">${p.phone}</div>` : ''}
         </div>
         <div>
-          <div class="text-xs text-muted mb-1">Ticket Number</div>
+          <div class="text-xs text-muted mb-1">Ticket Number & Tier</div>
           <div class="text-mono font-bold" style="font-size:15px;">${reg.ticket_number}</div>
-          <div class="mt-2">${renderStatusBadge(reg.status, 'registration')}</div>
+          <div class="flex items-center gap-2 mt-2">
+            ${renderStatusBadge(reg.status, 'registration')}
+            <span class="badge badge-purple" style="font-size:11px;">${reg.ticket_types?.name || 'General Admission'}</span>
+          </div>
+          ${reg.orders?.order_number ? `<div class="text-xs text-muted mt-1">Order: <strong>${reg.orders.order_number}</strong></div>` : ''}
+          ${reg.transferred_to_email ? `<div class="text-xs text-danger mt-1">Transferred to: ${reg.transferred_to_email}</div>` : ''}
         </div>
       </div>
       <div class="divider"></div>

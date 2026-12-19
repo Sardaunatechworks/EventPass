@@ -45,6 +45,8 @@ export const RegistrationsService = {
       .select(`
         *,
         participants(id, first_name, last_name, email, phone),
+        ticket_types(id, name, price_minor, currency),
+        orders(id, order_number),
         attendance!registration_id(checked_in_at, check_in_method)
       `, { count: 'exact' })
       .eq('event_id', eventId)
@@ -77,6 +79,8 @@ export const RegistrationsService = {
       .select(`
         *,
         participants(*),
+        ticket_types(*),
+        orders(*),
         events(id, title, start_date, end_date, location_name),
         registration_answers(*, registration_fields(field_label, field_type)),
         attendance!registration_id(*)

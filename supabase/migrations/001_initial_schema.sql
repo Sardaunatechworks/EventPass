@@ -24,7 +24,7 @@ $$;
 -- Root tenant entity. All data scopes from here.
 -- ============================================================
 CREATE TABLE organizations (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name              TEXT NOT NULL,
   slug              TEXT NOT NULL UNIQUE,           -- URL-safe identifier (e.g. "techfort")
   logo_url          TEXT,
@@ -54,7 +54,7 @@ CREATE TRIGGER set_organizations_updated_at
 -- Maps auth.users to organizations with RBAC roles
 -- ============================================================
 CREATE TABLE organization_members (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   user_id         UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   role            TEXT NOT NULL DEFAULT 'staff'
@@ -79,7 +79,7 @@ CREATE TRIGGER set_organization_members_updated_at
 -- Organization → Program → Event → Registration → Attendance → Certificate
 -- ============================================================
 CREATE TABLE programs (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   name            TEXT NOT NULL,
   description     TEXT,
@@ -106,7 +106,7 @@ CREATE TRIGGER set_programs_updated_at
 -- Core event entity. Can belong to a program (nullable).
 -- ============================================================
 CREATE TABLE events (
-  id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id         UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   program_id              UUID REFERENCES programs(id) ON DELETE SET NULL,  -- nullable
   title                   TEXT NOT NULL,
@@ -156,7 +156,7 @@ CREATE TRIGGER set_events_updated_at
 -- Per-event staff / volunteer assignments
 -- ============================================================
 CREATE TABLE event_staff (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id        UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   user_id         UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -172,7 +172,7 @@ CREATE TABLE event_staff (
 -- Custom form fields per event
 -- ============================================================
 CREATE TABLE registration_fields (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id        UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   field_name      TEXT NOT NULL,             -- machine name e.g. "job_title"
@@ -195,7 +195,7 @@ CREATE TABLE registration_fields (
 -- A participant can register across multiple organizations.
 -- ============================================================
 CREATE TABLE participants (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id           UUID REFERENCES auth.users(id),   -- nullable: not all have accounts
   email             TEXT NOT NULL,
   first_name        TEXT NOT NULL,
@@ -222,7 +222,7 @@ CREATE TRIGGER set_participants_updated_at
 -- Links participant ↔ event. Holds ticket + QR data.
 -- ============================================================
 CREATE TABLE registrations (
-  id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id            UUID NOT NULL REFERENCES events(id) ON DELETE RESTRICT,
   organization_id     UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   participant_id      UUID NOT NULL REFERENCES participants(id) ON DELETE RESTRICT,
@@ -253,7 +253,7 @@ CREATE TRIGGER set_registrations_updated_at
 -- Custom form field answers per registration
 -- ============================================================
 CREATE TABLE registration_answers (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   registration_id UUID NOT NULL REFERENCES registrations(id) ON DELETE CASCADE,
   field_id        UUID NOT NULL REFERENCES registration_fields(id) ON DELETE CASCADE,
   answer          TEXT,
@@ -266,7 +266,7 @@ CREATE TABLE registration_answers (
 -- Check-in records. Separate from registrations for audit trail.
 -- ============================================================
 CREATE TABLE attendance (
-  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   registration_id  UUID NOT NULL REFERENCES registrations(id) ON DELETE RESTRICT,
   event_id         UUID NOT NULL REFERENCES events(id) ON DELETE RESTRICT,
   organization_id  UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -285,7 +285,7 @@ CREATE TABLE attendance (
 -- Issued completion certificates with verification codes
 -- ============================================================
 CREATE TABLE certificates (
-  id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   registration_id     UUID NOT NULL REFERENCES registrations(id) ON DELETE RESTRICT,
   event_id            UUID NOT NULL REFERENCES events(id) ON DELETE RESTRICT,
   organization_id     UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -309,7 +309,7 @@ CREATE TABLE certificates (
 -- Immutable action trail. INSERT only via service role.
 -- ============================================================
 CREATE TABLE audit_logs (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID REFERENCES organizations(id) ON DELETE SET NULL,
   user_id         UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   action          TEXT NOT NULL,       -- e.g. "event.created", "attendance.recorded"
@@ -327,7 +327,7 @@ CREATE TABLE audit_logs (
 -- Global and per-org key-value config store
 -- ============================================================
 CREATE TABLE system_settings (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID REFERENCES organizations(id) ON DELETE CASCADE,  -- NULL = global
   key             TEXT NOT NULL,
   value           JSONB NOT NULL DEFAULT '{}',
@@ -345,7 +345,7 @@ CREATE TRIGGER set_system_settings_updated_at
 -- Billing tier per organization (Paystack-ready)
 -- ============================================================
 CREATE TABLE subscriptions (
-  id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id         UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE UNIQUE,
   plan                    TEXT NOT NULL DEFAULT 'free'
                           CHECK (plan IN ('free','starter','growth','enterprise')),
@@ -371,7 +371,7 @@ CREATE TRIGGER set_subscriptions_updated_at
 -- Append-only Paystack webhook log
 -- ============================================================
 CREATE TABLE billing_events (
-  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id  UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   subscription_id  UUID REFERENCES subscriptions(id) ON DELETE SET NULL,
   event_type       TEXT NOT NULL,    -- e.g. "subscription.create", "charge.success"

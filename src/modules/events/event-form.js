@@ -3,6 +3,7 @@
 // Create and edit event form with custom registration fields
 // ============================================================
 import { EventsService } from '../../services/events.service.js';
+import { CountryService } from '../../services/countries.service.js';
 import { Toast } from '../../components/toast.js';
 import { validateEventForm, applyFormErrors, clearFormErrors } from '../../utils/validators.js';
 import { formatDate, slugify } from '../../utils/formatters.js';
@@ -46,8 +47,21 @@ export async function renderEventForm(container, session, { mode = 'create', eve
     _customFields = [];
   }
 
+  let categories = [];
+  let countries = [];
+  try {
+    [categories, countries] = await Promise.all([
+      EventsService.getCategories(),
+      CountryService.getActiveCountries(),
+    ]);
+  } catch (err) {
+    console.warn('[EventForm] Preload warning:', err);
+  }
+
   const e = existingEvent || {};
   const isEdit = mode === 'edit';
+  const defaultCountry = countries.find(c => c.iso_code === (org.country || 'NG')) || countries[0] || {};
+  const currentFormat = e.event_format || (e.is_virtual ? 'virtual' : 'in_person');
 
   container.innerHTML = `
     <div style="padding:var(--space-6);max-width:820px;">
@@ -70,12 +84,50 @@ export async function renderEventForm(container, session, { mode = 'create', eve
                 placeholder="e.g. TechFort Dev Summit 2026" value="${e.title || ''}" required>
             </div>
 
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label" for="ev-category">Category *</label>
+                <select id="ev-category" name="category_id" class="select" required>
+                  ${categories.map(cat => `
+                    <option value="${cat.id}" ${e.category_id === cat.id ? 'selected' : ''}>${cat.name}</option>
+                  `).join('')}
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="ev-type">Event Type *</label>
+                <select id="ev-type" name="event_type" class="select">
+                  ${['conference','workshop','seminar','training','meetup','webinar','bootcamp','ceremony','event'].map(t => `
+                    <option value="${t}" ${e.event_type === t ? 'selected' : ''}>${t.charAt(0).toUpperCase() + t.slice(1)}</option>
+                  `).join('')}
+                </select>
+              </div>
+            </div>
+
             <div class="form-group">
-              <label class="form-label" for="ev-type">Event Type *</label>
-              <select id="ev-type" name="event_type" class="select">
-                ${['conference','workshop','seminar','training','meetup','webinar','bootcamp','ceremony','event'].map(t => `
-                  <option value="${t}" ${e.event_type === t ? 'selected' : ''}>${t.charAt(0).toUpperCase() + t.slice(1)}</option>
-                `).join('')}
+              <label class="form-label">Event Format *</label>
+              <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:10px;">
+                <label class="card" style="padding:10px 14px;cursor:pointer;display:flex;align-items:center;gap:8px;border:1px solid var(--color-border);margin:0;">
+                  <input type="radio" name="event_format" value="in_person" ${currentFormat === 'in_person' ? 'checked' : ''}>
+                  <span style="font-size:13px;font-weight:600;">In-Person</span>
+                </label>
+                <label class="card" style="padding:10px 14px;cursor:pointer;display:flex;align-items:center;gap:8px;border:1px solid var(--color-border);margin:0;">
+                  <input type="radio" name="event_format" value="virtual" ${currentFormat === 'virtual' ? 'checked' : ''}>
+                  <span style="font-size:13px;font-weight:600;">Virtual</span>
+                </label>
+                <label class="card" style="padding:10px 14px;cursor:pointer;display:flex;align-items:center;gap:8px;border:1px solid var(--color-border);margin:0;">
+                  <input type="radio" name="event_format" value="hybrid" ${currentFormat === 'hybrid' ? 'checked' : ''}>
+                  <span style="font-size:13px;font-weight:600;">Hybrid</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="ev-visibility">Event Visibility</label>
+              <select id="ev-visibility" name="visibility" class="select">
+                <option value="public" ${(!e.visibility || e.visibility === 'public') ? 'selected' : ''}>Public (Discoverable across EventPass)</option>
+                <option value="unlisted" ${e.visibility === 'unlisted' ? 'selected' : ''}>Unlisted (Accessible only via direct link)</option>
+                <option value="private" ${e.visibility === 'private' ? 'selected' : ''}>Private (Internal / Team only)</option>
               </select>
             </div>
 
@@ -104,10 +156,22 @@ export async function renderEventForm(container, session, { mode = 'create', eve
               </div>
             </div>
 
-            <div class="form-group">
-              <div class="checkbox-group" style="margin-bottom:12px;">
-                <input type="checkbox" id="ev-virtual" name="is_virtual" ${e.is_virtual ? 'checked' : ''}>
-                <label for="ev-virtual" class="form-label" style="cursor:pointer;">This is a virtual event</label>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label" for="ev-country">Event Country *</label>
+                <select id="ev-country" name="country_id" class="select" required>
+                  ${countries.map(c => `
+                    <option value="${c.id}" data-tz="${c.timezone}" data-curr="${c.currency_code}" ${e.country_id === c.id || (!e.country_id && c.id === defaultCountry.id) ? 'selected' : ''}>
+                      ${c.flag_emoji || '🌍'} ${c.name} (${c.currency_code})
+                    </option>
+                  `).join('')}
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="ev-timezone">Timezone *</label>
+                <input type="text" id="ev-timezone" name="timezone" class="input"
+                  value="${e.timezone || defaultCountry.timezone || 'Africa/Lagos'}" required>
               </div>
             </div>
 
@@ -199,15 +263,36 @@ export async function renderEventForm(container, session, { mode = 'create', eve
   const virtualCheckbox = form.querySelector('#ev-virtual');
   const locationFields = form.querySelector('#location-fields');
   const virtualFields = form.querySelector('#virtual-fields');
+  const formatRadios = form.querySelectorAll('input[name="event_format"]');
+  const countrySelect = form.querySelector('#ev-country');
+  const timezoneInput = form.querySelector('#ev-timezone');
 
-  // Toggle virtual/physical
-  function updateLocationVisibility() {
-    const isVirtual = virtualCheckbox.checked;
-    locationFields.style.display = isVirtual ? 'none' : 'block';
-    virtualFields.style.display = isVirtual ? 'block' : 'none';
+  // Country selection auto-updates timezone
+  countrySelect?.addEventListener('change', () => {
+    const selectedOption = countrySelect.options[countrySelect.selectedIndex];
+    const tz = selectedOption?.dataset.tz;
+    if (tz && timezoneInput) {
+      timezoneInput.value = tz;
+    }
+  });
+
+  // Toggle location/stream inputs based on format
+  function updateFormatInputs() {
+    const selectedFormat = form.querySelector('input[name="event_format"]:checked')?.value || 'in_person';
+    if (selectedFormat === 'in_person') {
+      locationFields.style.display = 'block';
+      virtualFields.style.display = 'none';
+    } else if (selectedFormat === 'virtual') {
+      locationFields.style.display = 'none';
+      virtualFields.style.display = 'block';
+    } else if (selectedFormat === 'hybrid') {
+      locationFields.style.display = 'block';
+      virtualFields.style.display = 'block';
+    }
   }
-  virtualCheckbox.addEventListener('change', updateLocationVisibility);
-  updateLocationVisibility();
+
+  formatRadios.forEach(radio => radio.addEventListener('change', updateFormatInputs));
+  updateFormatInputs();
 
   // Custom fields
   renderCustomFieldsList(container.querySelector('#custom-fields-list'));
@@ -222,13 +307,21 @@ export async function renderEventForm(container, session, { mode = 'create', eve
     e.preventDefault();
     clearFormErrors(form);
 
+    const selectedFormat = form.querySelector('input[name="event_format"]:checked')?.value || 'in_person';
+    const isVirtual = selectedFormat === 'virtual' || selectedFormat === 'hybrid';
+
     const data = {
       title: form.title.value.trim(),
       event_type: form.event_type.value,
+      category_id: form.category_id?.value || null,
+      country_id: form.country_id?.value || null,
+      event_format: selectedFormat,
+      visibility: form.visibility?.value || 'public',
+      timezone: form.timezone?.value.trim() || 'Africa/Lagos',
       description: form.description.value.trim(),
       start_date: form.start_date.value,
       end_date: form.end_date.value,
-      is_virtual: form.is_virtual.checked,
+      is_virtual: isVirtual,
       virtual_link: form.virtual_link?.value.trim() || null,
       location_name: form.location_name?.value.trim() || null,
       location_address: form.location_address?.value.trim() || null,

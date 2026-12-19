@@ -139,7 +139,7 @@ BEGIN
   DELETE FROM auth.identities WHERE identity_data ->> 'email' = 'admin@myeventpass.com.ng';
   DELETE FROM auth.users WHERE email = 'admin@myeventpass.com.ng';
 
-  v_user_id := uuid_generate_v4();
+  v_user_id := gen_random_uuid();
 
   -- A. Insert user
   INSERT INTO auth.users (

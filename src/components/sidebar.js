@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { path: '/participants',        icon: 'participants', label: 'Participants', permission: 'registrations:view' },
   { path: '/reports',             icon: 'reports',      label: 'Reports',      permission: 'reports:view' },
   { section: 'Organization' },
+  { path: '/finances',            icon: 'creditCard',   label: 'Finances & Payouts', permission: 'org:settings:edit' },
   { path: '/organization',        icon: 'settings',     label: 'Settings',    permission: 'org:settings:edit' },
   { path: '/organization/staff',  icon: 'team',         label: 'Team & Staff', permission: 'org:members:manage' },
   { path: '/programs',            icon: 'programs',     label: 'Programs',    badge: 'Soon' },
@@ -51,7 +52,7 @@ export function renderSidebar(container, session) {
     : 'EP';
 
     let adminSectionHTML = '';
-    if (session.user?.email === Config.app.adminEmail) {
+    if (session.isPlatformAdmin || session.user?.email === Config.app.adminEmail) {
       adminSectionHTML = `
         <div class="sidebar-section-label">Platform Admin</div>
         <a
@@ -92,6 +93,16 @@ export function renderSidebar(container, session) {
       </nav>
 
     <div class="sidebar-footer">
+      <a
+        href="/wallet.html"
+        target="_blank"
+        class="sidebar-link"
+        aria-label="Attendee Wallet"
+        style="width:100%;color:var(--color-text-3);text-decoration:none;"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        <span>Attendee Wallet</span>
+      </a>
       <button
         class="sidebar-link"
         id="signout-btn"

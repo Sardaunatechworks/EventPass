@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Attendee Ticket Wallet — EventPass</title>
+  <meta name="description" content="View, manage, download, and transfer your event tickets.">
+  <meta name="supabase-url" content="https://srsxjaoabhyagpukslyk.supabase.co">
+  <meta name="supabase-anon-key" content="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyc3hqYW9hYmh5YWdwdWtzbHlrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyMDcxNzksImV4cCI6MjA5Njc4MzE3OX0.xPSRlh8srEkXeQkP70lfZ7JspZvjMZSl1PkSSOvHO9o">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 120'><path d='M 25 15 H 42 A 8 8 0 0 0 58 15 H 75 A 10 10 0 0 1 85 25 V 95 A 10 10 0 0 1 75 105 H 58 A 8 8 0 0 0 42 105 H 25 A 10 10 0 0 1 15 95 V 25 A 10 10 0 0 1 25 15 Z' fill='%2316A34A'/><rect x='23' y='27' width='54' height='54' rx='8' ry='8' fill='white'/><circle cx='50' cy='42' r='7' fill='%2316A34A'/><path d='M 36 60 C 36 52, 64 52, 64 60 Z' fill='%2316A34A'/><rect x='34' y='66' width='32' height='3.5' rx='1.75' fill='%23E2EDE9'/><rect x='34' y='73' width='20' height='3.5' rx='1.75' fill='%23E2EDE9'/><circle cx='76' cy='90' r='17' fill='white'/><circle cx='76' cy='90' r='13.5' fill='%2316A34A'/><path d='M 70 90 L 74 94 L 82 86' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" defer></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #F8FAF9;
+      color: #111827;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Navigation */
+    .nav {
+      background: #fff;
+      border-bottom: 1px solid #E2EDE9;
+      padding: 0 24px; height: 60px;
+      display: flex; align-items: center; justify-content: space-between;
+      position: sticky; top: 0; z-index: 40;
+    }
+    .nav-brand {
+      display: flex; align-items: center; gap: 10px; font-weight: 700;
+      font-size: 16px; color: #111827; text-decoration: none;
+    }
+    .nav-links { display: flex; align-items: center; gap: 16px; }
+    .nav-link {
+      font-size: 13px; font-weight: 500; color: #4b5563; text-decoration: none;
+      padding: 6px 12px; border-radius: 6px; transition: all 0.15s;
+    }
+    .nav-link:hover { color: #16A34A; background: #f0fdf4; }
+
+    /* Layout */
+    .container { max-width: 860px; margin: 0 auto; padding: 36px 20px 80px; }
+
+    /* Header */
+    .wallet-hero {
+      background: linear-gradient(135deg, #064E3B 0%, #166534 100%);
+      border-radius: 16px; padding: 32px 28px; color: #fff; margin-bottom: 28px;
+      box-shadow: 0 10px 25px -5px rgba(22, 101, 52, 0.2);
+    }
+    .wallet-hero h1 { font-size: 26px; font-weight: 800; margin-bottom: 6px; }
+    .wallet-hero p { font-size: 14px; color: #bbf7d0; margin-bottom: 20px; }
+
+    .lookup-form {
+      display: flex; gap: 10px; max-width: 540px;
+    }
+    .lookup-input {
+      flex: 1; height: 46px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(255,255,255,0.12); padding: 0 16px; color: #fff; font-size: 14px;
+      outline: none; transition: all 0.2s; backdrop-filter: blur(8px);
+    }
+    .lookup-input::placeholder { color: rgba(255,255,255,0.65); }
+    .lookup-input:focus { background: #fff; color: #111827; border-color: #fff; }
+    .lookup-btn {
+      height: 46px; padding: 0 20px; border-radius: 10px; border: none;
+      background: #22c55e; color: #fff; font-weight: 600; font-size: 14px;
+      cursor: pointer; transition: background 0.15s; display: flex; align-items: center; gap: 8px;
+    }
+    .lookup-btn:hover { background: #16a34a; }
+
+    /* Tabs */
+    .tabs-bar {
+      display: flex; gap: 6px; border-bottom: 1px solid #E2EDE9; margin-bottom: 24px;
+    }
+    .tab-btn {
+      padding: 10px 18px; border: none; background: none; font-size: 14px;
+      font-weight: 600; color: #64748b; cursor: pointer; border-bottom: 2px solid transparent;
+      display: flex; align-items: center; gap: 6px; transition: all 0.15s;
+    }
+    .tab-btn:hover { color: #1e293b; }
+    .tab-btn.active { color: #16A34A; border-bottom-color: #16A34A; }
+    .tab-count {
+      padding: 2px 7px; border-radius: 9999px; font-size: 11px;
+      background: #e2e8f0; color: #475569;
+    }
+    .tab-btn.active .tab-count { background: #dcfce7; color: #15803d; }
+
+    /* Ticket Cards */
+    .tickets-grid { display: flex; flex-direction: column; gap: 18px; }
+    .ticket-card {
+      background: #fff; border: 1px solid #E2EDE9; border-radius: 14px;
+      overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+      display: flex; flex-direction: column; transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .ticket-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px -4px rgba(0,0,0,0.08); }
+
+    .ticket-top {
+      padding: 20px 24px; display: flex; justify-content: space-between;
+      align-items: flex-start; gap: 16px; border-bottom: 1px dashed #E2EDE9;
+      position: relative;
+    }
+    .ticket-event-title { font-size: 18px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
+    .ticket-org { font-size: 13px; color: #64748b; margin-bottom: 12px; }
+    .ticket-meta-grid { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: #334155; }
+    .meta-item { display: flex; align-items: center; gap: 6px; }
+
+    .ticket-tier-tag {
+      padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; display: inline-block;
+    }
+
+    .ticket-bottom {
+      padding: 14px 24px; background: #fafafa; display: flex;
+      align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+    .ticket-number-box { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #475569; }
+    .ticket-actions-group { display: flex; align-items: center; gap: 8px; }
+
+    .action-btn {
+      height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s; display: inline-flex; align-items: center; gap: 6px;
+      border: 1px solid #e2e8f0; background: #fff; color: #334155;
+    }
+    .action-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+    .action-btn.primary { background: #16A34A; color: #fff; border-color: #16A34A; }
+    .action-btn.primary:hover { background: #15803d; }
+
+    /* Status Badges */
+    .status-chip {
+      padding: 3px 8px; border-radius: 9999px; font-size: 11px; font-weight: 600; text-transform: uppercase;
+    }
+    .chip-confirmed { background: #dcfce7; color: #15803d; }
+    .chip-checked-in { background: #e0f2fe; color: #0369a1; }
+    .chip-cancelled { background: #fee2e2; color: #b91c1c; }
+
+    /* Modals */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+      z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    }
+    .modal-overlay.open { opacity: 1; pointer-events: auto; }
+    .modal-card {
+      background: #fff; border-radius: 16px; max-width: 440px; width: 100%;
+      overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
+      transform: scale(0.96); transition: transform 0.2s;
+    }
+    .modal-overlay.open .modal-card { transform: scale(1); }
+    .modal-header {
+      padding: 18px 24px; border-bottom: 1px solid #f1f5f9; display: flex;
+      align-items: center; justify-content: space-between;
+    }
+    .modal-title { font-size: 16px; font-weight: 700; }
+    .modal-close-btn {
+      background: none; border: none; font-size: 20px; color: #94a3b8; cursor: pointer;
+    }
+    .modal-body { padding: 24px; }
+    .qr-stage { text-align: center; margin-bottom: 20px; }
+    .qr-canvas-holder {
+      display: inline-block; padding: 16px; background: #fff;
+      border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+    }
+    .pass-barcode-text {
+      font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 700;
+      color: #166534; margin-top: 10px; letter-spacing: 1px;
+    }
+
+    /* Form Fields */
+    .form-group { margin-bottom: 16px; }
+    .form-label { display: block; font-size: 13px; font-weight: 500; color: #374151; margin-bottom: 5px; }
+    .form-control {
+      width: 100%; height: 40px; border-radius: 8px; border: 1px solid #cbd5e1;
+      padding: 0 12px; font-size: 14px; outline: none; font-family: inherit;
+    }
+    .form-control:focus { border-color: #16A34A; box-shadow: 0 0 0 3px rgba(22,163,74,0.15); }
+
+    /* Empty State */
+    .empty-state {
+      text-align: center; padding: 60px 20px; background: #fff;
+      border: 1px solid #E2EDE9; border-radius: 16px;
+    }
+    .empty-icon { font-size: 40px; margin-bottom: 12px; }
+    .empty-title { font-size: 17px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
+    .empty-sub { font-size: 13px; color: #64748b; max-width: 380px; margin: 0 auto; }
+
+    /* Print styles */
+    @media print {
+      .nav, .wallet-hero, .tabs-bar, .action-btn, .modal-close-btn { display: none !important; }
+      body { background: #fff; }
+      .container { max-width: 100%; padding: 0; }
+      .ticket-card { break-inside: avoid; border: 1px solid #000; box-shadow: none; margin-bottom: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Nav -->
+  <nav class="nav">
+    <a href="/" class="nav-brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120" width="28" height="28" fill="none">
+        <path d="M 25 15 H 42 A 8 8 0 0 0 58 15 H 75 A 10 10 0 0 1 85 25 V 95 A 10 10 0 0 1 75 105 H 58 A 8 8 0 0 0 42 105 H 25 A 10 10 0 0 1 15 95 V 25 A 10 10 0 0 1 25 15 Z" fill="#16A34A" />
+        <rect x="23" y="27" width="54" height="54" rx="8" ry="8" fill="white" />
+        <circle cx="50" cy="42" r="7" fill="#16A34A" />
+        <path d="M 36 60 C 36 52, 64 52, 64 60 Z" fill="#16A34A" />
+        <rect x="34" y="66" width="32" height="3.5" rx="1.75" fill="#E2EDE9" />
+        <rect x="34" y="73" width="20" height="3.5" rx="1.75" fill="#E2EDE9" />
+        <circle cx="76" cy="90" r="17" fill="white" />
+        <circle cx="76" cy="90" r="13.5" fill="#16A34A" />
+        <path d="M 70 90 L 74 94 L 82 86" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+      </svg>
+      EventPass Wallet
+    </a>
+    <div class="nav-links">
+      <a href="/" class="nav-link">Explore Events</a>
+      <a href="/app.html" class="nav-link">Organizer Portal</a>
+    </div>
+  </nav>
+
+  <div class="container">
+    <!-- Hero / Email search -->
+    <div class="wallet-hero">
+      <h1>My Event Passes</h1>
+      <p>View your digital event passes, high-resolution QR entrance codes, and easily transfer tickets to friends.</p>
+      <form id="wallet-search-form" class="lookup-form">
+        <input type="email" id="wallet-email-input" class="lookup-input" placeholder="Enter attendee email address..." required autocomplete="email">
+        <button type="submit" class="lookup-btn" id="lookup-submit-btn">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          Find Passes
+        </button>
+      </form>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs-bar">
+      <button class="tab-btn active" data-tab="upcoming">
+        Upcoming <span class="tab-count" id="count-upcoming">0</span>
+      </button>
+      <button class="tab-btn" data-tab="past">
+        Past Events <span class="tab-count" id="count-past">0</span>
+      </button>
+      <button class="tab-btn" data-tab="transferred">
+        Transferred & Inactive <span class="tab-count" id="count-transferred">0</span>
+      </button>
+    </div>
+
+    <!-- Passes Container -->
+    <div id="tickets-content">
+      <div class="empty-state">
+        <div class="empty-icon">🎟️</div>
+        <div class="empty-title">Enter your email above to load your tickets</div>
+        <div class="empty-sub">We'll fetch all tickets, digital passes, and check-in QR codes associated with your email.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR Modal -->
+  <div class="modal-overlay" id="qr-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-event-title">Digital Ticket Pass</h3>
+        <button class="modal-close-btn" id="close-qr-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="qr-stage">
+          <div class="qr-canvas-holder">
+            <canvas id="modal-qr-canvas"></canvas>
+          </div>
+          <div class="pass-barcode-text" id="modal-ticket-num">EP-XXXXXX</div>
+          <div style="font-size:12px;color:#64748b;margin-top:6px;" id="modal-pass-tier">Tier: General Admission</div>
+        </div>
+        <div style="background:#f8fafc;border-radius:10px;padding:12px 16px;font-size:13px;display:flex;flex-direction:column;gap:6px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;"><span style="color:#64748b;">Attendee:</span><strong id="modal-attendee-name">—</strong></div>
+          <div style="display:flex;justify-content:space-between;"><span style="color:#64748b;">Date:</span><span id="modal-pass-date">—</span></div>
+          <div style="display:flex;justify-content:space-between;"><span style="color:#64748b;">Venue:</span><span id="modal-pass-venue">—</span></div>
+        </div>
+        <div style="display:flex;gap:10px;">
+          <button class="action-btn" style="flex:1;justify-content:center;" onclick="window.print()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Print
+          </button>
+          <button class="action-btn primary" style="flex:1;justify-content:center;" id="done-qr-btn">
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transfer Modal -->
+  <div class="modal-overlay" id="transfer-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title">Transfer Ticket</h3>
+        <button class="modal-close-btn" id="close-transfer-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:13px;color:#64748b;margin-bottom:16px;">
+          Transferring your ticket will immediately invalidate your current QR code and issue a brand-new digital pass to the recipient.
+        </p>
+        <div id="transfer-error" style="display:none;background:#fef2f2;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;font-size:13px;color:#dc2626;margin-bottom:14px;"></div>
+        <form id="transfer-form">
+          <input type="hidden" id="tr-ticket-num">
+          <div class="form-group">
+            <label class="form-label" for="tr-first">Recipient First Name *</label>
+            <input type="text" id="tr-first" class="form-control" placeholder="Alex" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tr-last">Recipient Last Name *</label>
+            <input type="text" id="tr-last" class="form-control" placeholder="Okonkwo" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tr-email">Recipient Email Address *</label>
+            <input type="email" id="tr-email" class="form-control" placeholder="alex@email.com" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tr-phone">Recipient Phone (Optional)</label>
+            <input type="tel" id="tr-phone" class="form-control" placeholder="+234 801 234 5678">
+          </div>
+          <div style="display:flex;gap:10px;margin-top:20px;">
+            <button type="button" class="action-btn" style="flex:1;justify-content:center;" id="cancel-transfer-btn">Cancel</button>
+            <button type="submit" class="action-btn primary" style="flex:1;justify-content:center;" id="confirm-transfer-btn">
+              Transfer Pass
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const SUPABASE_URL = document.querySelector('meta[name="supabase-url"]')?.content;
+    const SUPABASE_ANON_KEY = document.querySelector('meta[name="supabase-anon-key"]')?.content;
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let allTickets = [];
+    let currentTab = 'upcoming';
+    let currentAttendeeEmail = '';
+
+    const emailInput = document.getElementById('wallet-email-input');
+    const ticketsContent = document.getElementById('tickets-content');
+    const qrModal = document.getElementById('qr-modal');
+    const transferModal = document.getElementById('transfer-modal');
+
+    // Parse URL parameter ?email=... or ?ticket=...
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialEmail = urlParams.get('email') || localStorage.getItem('eventpass_wallet_email') || '';
+    if (initialEmail) {
+      emailInput.value = initialEmail;
+      fetchWallet(initialEmail);
+    }
+
+    // Search submit
+    document.getElementById('wallet-search-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = emailInput.value.trim().toLowerCase();
+      if (email) fetchWallet(email);
+    });
+
+    // Tab buttons
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTab = btn.getAttribute('data-tab');
+        renderTab();
+      });
+    });
+
+    // ── Fetch Tickets via RPC ────────────────────────────────────
+    async function fetchWallet(email) {
+      currentAttendeeEmail = email;
+      localStorage.setItem('eventpass_wallet_email', email);
+      
+      const btn = document.getElementById('lookup-submit-btn');
+      btn.disabled = true;
+      btn.innerHTML = `<span style="width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;display:inline-block;"></span> Loading...`;
+
+      try {
+        const { data, error } = await supabase.rpc('get_attendee_wallet', {
+          p_email: email,
+        });
+
+        if (error) throw new Error(error.message);
+
+        allTickets = data || [];
+        updateCounts();
+        renderTab();
+      } catch (err) {
+        ticketsContent.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">⚠️</div>
+            <div class="empty-title">Error Loading Tickets</div>
+            <div class="empty-sub">${err.message}</div>
+          </div>
+        `;
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Find Passes`;
+      }
+    }
+
+    function updateCounts() {
+      const now = new Date();
+      const upcoming = allTickets.filter(t => t.status === 'confirmed' && new Date(t.end_date || t.start_date) >= now);
+      const past = allTickets.filter(t => (t.status === 'confirmed' && new Date(t.end_date || t.start_date) < now) || t.is_checked_in);
+      const transferred = allTickets.filter(t => t.status === 'cancelled');
+
+      document.getElementById('count-upcoming').textContent = upcoming.length;
+      document.getElementById('count-past').textContent = past.length;
+      document.getElementById('count-transferred').textContent = transferred.length;
+    }
+
+    function renderTab() {
+      const now = new Date();
+      let filtered = [];
+
+      if (currentTab === 'upcoming') {
+        filtered = allTickets.filter(t => t.status === 'confirmed' && new Date(t.end_date || t.start_date) >= now);
+      } else if (currentTab === 'past') {
+        filtered = allTickets.filter(t => (t.status === 'confirmed' && new Date(t.end_date || t.start_date) < now) || t.is_checked_in);
+      } else {
+        filtered = allTickets.filter(t => t.status === 'cancelled');
+      }
+
+      if (filtered.length === 0) {
+        ticketsContent.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">${currentTab === 'upcoming' ? '🎟️' : (currentTab === 'past' ? '🕰️' : '📤')}</div>
+            <div class="empty-title">No ${currentTab} tickets found</div>
+            <div class="empty-sub">Tickets for this category will appear here once registered or transferred.</div>
+          </div>
+        `;
+        return;
+      }
+
+      ticketsContent.innerHTML = `
+        <div class="tickets-grid">
+          ${filtered.map(t => {
+            const startDateStr = new Date(t.start_date).toLocaleDateString('en-US', {
+              weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+            });
+            const startTimeStr = new Date(t.start_date).toLocaleTimeString('en-US', {
+              hour: '2-digit', minute: '2-digit'
+            });
+
+            const statusChip = t.is_checked_in
+              ? `<span class="status-chip chip-checked-in">Checked In</span>`
+              : (t.status === 'confirmed'
+                ? `<span class="status-chip chip-confirmed">Ready</span>`
+                : `<span class="status-chip chip-cancelled">Transferred</span>`);
+
+            return `
+              <div class="ticket-card">
+                <div class="ticket-top">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                      <span class="ticket-tier-tag">${t.ticket_type_name || 'General Admission'}</span>
+                      ${statusChip}
+                    </div>
+                    <h3 class="ticket-event-title">${t.event_title}</h3>
+                    <div class="ticket-org">Organized by ${t.org_name}</div>
+                    <div class="ticket-meta-grid">
+                      <div class="meta-item">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        <span>${startDateStr} at ${startTimeStr}</span>
+                      </div>
+                      <div class="meta-item">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                        <span>${t.is_virtual ? 'Virtual Event' : (t.location_name || 'In-Person Venue')}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ticket-bottom">
+                  <div class="ticket-number-box">
+                    <span>Ticket: <strong>${t.ticket_number}</strong></span>
+                  </div>
+                  <div class="ticket-actions-group">
+                    ${t.status === 'confirmed' ? `
+                      <button class="action-btn primary view-qr-btn"
+                        data-ticket="${t.ticket_number}"
+                        data-event="${t.event_title}"
+                        data-tier="${t.ticket_type_name}"
+                        data-payload="${t.qr_payload}"
+                        data-date="${startDateStr} at ${startTimeStr}"
+                        data-venue="${t.is_virtual ? 'Virtual' : (t.location_name || 'Venue')}">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                        View QR Pass
+                      </button>
+                      ${!t.is_checked_in ? `
+                        <button class="action-btn transfer-btn" data-ticket="${t.ticket_number}">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                          Transfer
+                        </button>
+                      ` : ''}
+                    ` : `
+                      <span style="font-size:12px;color:#94a3b8;">${t.transferred_to ? `Transferred to ${t.transferred_to}` : 'Inactive'}</span>
+                    `}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      // Attach QR and Transfer events
+      document.querySelectorAll('.view-qr-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const tNum = b.getAttribute('data-ticket');
+          const eTitle = b.getAttribute('data-event');
+          const tier = b.getAttribute('data-tier');
+          const payload = b.getAttribute('data-payload');
+          const date = b.getAttribute('data-date');
+          const venue = b.getAttribute('data-venue');
+
+          document.getElementById('modal-event-title').textContent = eTitle;
+          document.getElementById('modal-ticket-num').textContent = tNum;
+          document.getElementById('modal-pass-tier').textContent = `Tier: ${tier}`;
+          document.getElementById('modal-attendee-name').textContent = currentAttendeeEmail;
+          document.getElementById('modal-pass-date').textContent = date;
+          document.getElementById('modal-pass-venue').textContent = venue;
+
+          const canvas = document.getElementById('modal-qr-canvas');
+          if (window.QRCode && payload) {
+            QRCode.toCanvas(canvas, payload, { width: 200, margin: 2, errorCorrectionLevel: 'M' });
+          }
+
+          qrModal.classList.add('open');
+        });
+      });
+
+      document.querySelectorAll('.transfer-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const tNum = b.getAttribute('data-ticket');
+          document.getElementById('tr-ticket-num').value = tNum;
+          document.getElementById('transfer-error').style.display = 'none';
+          document.getElementById('transfer-form').reset();
+          transferModal.classList.add('open');
+        });
+      });
+    }
+
+    // Modal dismissals
+    document.getElementById('close-qr-modal').addEventListener('click', () => qrModal.classList.remove('open'));
+    document.getElementById('done-qr-btn').addEventListener('click', () => qrModal.classList.remove('open'));
+    document.getElementById('close-transfer-modal').addEventListener('click', () => transferModal.classList.remove('open'));
+    document.getElementById('cancel-transfer-btn').addEventListener('click', () => transferModal.classList.remove('open'));
+
+    // Handle ticket transfer submission
+    document.getElementById('transfer-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('transfer-error');
+      const submitBtn = document.getElementById('confirm-transfer-btn');
+      errEl.style.display = 'none';
+
+      const ticketNum = document.getElementById('tr-ticket-num').value;
+      const first = document.getElementById('tr-first').value.trim();
+      const last = document.getElementById('tr-last').value.trim();
+      const newEmail = document.getElementById('tr-email').value.trim().toLowerCase();
+      const phone = document.getElementById('tr-phone').value.trim();
+
+      if (!first || !last || !newEmail) {
+        errEl.textContent = 'Please fill in all required recipient details.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Transferring...';
+
+      try {
+        const { data, error } = await supabase.rpc('transfer_ticket', {
+          p_ticket_number: ticketNum,
+          p_current_user_email: currentAttendeeEmail,
+          p_new_email: newEmail,
+          p_new_first_name: first,
+          p_new_last_name: last,
+          p_new_phone: phone || null,
+        });
+
+        if (error) throw new Error(error.message);
+        if (!data.success) throw new Error(data.message || data.error);
+
+        transferModal.classList.remove('open');
+        alert(`Ticket successfully transferred to ${newEmail}!`);
+        fetchWallet(currentAttendeeEmail);
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = 'block';
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Transfer Pass';
+      }
+    });
+  </script>
+</body>
+</html>
