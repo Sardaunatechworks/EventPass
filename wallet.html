@@ -223,14 +223,15 @@
     <!-- Hero / Email search -->
     <div class="wallet-hero">
       <h1>My Event Passes</h1>
-      <p>View your digital event passes, high-resolution QR entrance codes, and easily transfer tickets to friends.</p>
+      <p>Sign in with your email to view your digital passes, QR entrance codes, and transfer tickets securely.</p>
       <form id="wallet-search-form" class="lookup-form">
         <input type="email" id="wallet-email-input" class="lookup-input" placeholder="Enter attendee email address..." required autocomplete="email">
         <button type="submit" class="lookup-btn" id="lookup-submit-btn">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          Find Passes
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          Send Sign-In Link
         </button>
       </form>
+      <div id="wallet-auth-status" style="margin-top:10px;font-size:13px;color:#64748b;display:none;"></div>
     </div>
 
     <!-- Tabs -->
@@ -340,23 +341,86 @@
     let currentAttendeeEmail = '';
 
     const emailInput = document.getElementById('wallet-email-input');
+    const searchForm = document.getElementById('wallet-search-form');
+    const authStatusEl = document.getElementById('wallet-auth-status');
     const ticketsContent = document.getElementById('tickets-content');
     const qrModal = document.getElementById('qr-modal');
     const transferModal = document.getElementById('transfer-modal');
 
-    // Parse URL parameter ?email=... or ?ticket=...
+    // Parse URL parameter ?email=... to prefill sign-in input
     const urlParams = new URLSearchParams(window.location.search);
-    const initialEmail = urlParams.get('email') || localStorage.getItem('eventpass_wallet_email') || '';
+    const initialEmail = urlParams.get('email') || '';
     if (initialEmail) {
       emailInput.value = initialEmail;
-      fetchWallet(initialEmail);
     }
 
-    // Search submit
-    document.getElementById('wallet-search-form').addEventListener('submit', (e) => {
+    async function initWalletAuth() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user?.email) {
+        onSignedIn(session.user.email);
+      }
+    }
+
+    function onSignedIn(email) {
+      const normalized = email.trim().toLowerCase();
+      emailInput.value = normalized;
+      searchForm.style.display = 'none';
+      authStatusEl.style.display = 'block';
+      authStatusEl.innerHTML = `Signed in as <strong>${normalized}</strong> · <a href="#" id="wallet-signout" style="color:#16A34A;font-weight:600;text-decoration:none;">Sign out</a>`;
+      document.getElementById('wallet-signout')?.addEventListener('click', async (e) => {
+        e.preventDefault();
+        await supabase.auth.signOut();
+        allTickets = [];
+        currentAttendeeEmail = '';
+        updateCounts();
+        searchForm.style.display = '';
+        authStatusEl.style.display = 'none';
+        ticketsContent.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">🎟️</div>
+            <div class="empty-title">Enter your email above to load your tickets</div>
+            <div class="empty-sub">We'll email you a one-click sign-in link to protect your passes and QR codes.</div>
+          </div>
+        `;
+      });
+      fetchWallet(normalized);
+    }
+
+    supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user?.email && session.user.email.toLowerCase() !== currentAttendeeEmail) {
+        onSignedIn(session.user.email);
+      }
+    });
+
+    initWalletAuth();
+
+    // Magic-link sign-in submit
+    searchForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = emailInput.value.trim().toLowerCase();
-      if (email) fetchWallet(email);
+      if (!email) return;
+
+      const btn = document.getElementById('lookup-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Sending link...';
+
+      try {
+        const { error } = await supabase.auth.signInWithOtp({
+          email,
+          options: { emailRedirectTo: `${window.location.origin}/wallet.html` },
+        });
+        if (error) throw new Error(error.message);
+
+        authStatusEl.style.display = 'block';
+        authStatusEl.innerHTML = `Check <strong>${email}</strong> for your one-click sign-in link to open your wallet.`;
+      } catch (err) {
+        authStatusEl.style.display = 'block';
+        authStatusEl.style.color = '#dc2626';
+        authStatusEl.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg> Send Sign-In Link`;
+      }
     });
 
     // Tab buttons

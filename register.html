@@ -7,11 +7,13 @@
   <meta name="description" content="Register for this event">
   <meta name="supabase-url" content="https://srsxjaoabhyagpukslyk.supabase.co">
   <meta name="supabase-anon-key" content="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyc3hqYW9hYmh5YWdwdWtzbHlrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyMDcxNzksImV4cCI6MjA5Njc4MzE3OX0.xPSRlh8srEkXeQkP70lfZ7JspZvjMZSl1PkSSOvHO9o">
+  <meta name="paystack-public-key" content="">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 120'><path d='M 25 15 H 42 A 8 8 0 0 0 58 15 H 75 A 10 10 0 0 1 85 25 V 95 A 10 10 0 0 1 75 105 H 58 A 8 8 0 0 0 42 105 H 25 A 10 10 0 0 1 15 95 V 25 A 10 10 0 0 1 25 15 Z' fill='%2316A34A'/><rect x='23' y='27' width='54' height='54' rx='8' ry='8' fill='white'/><circle cx='50' cy='42' r='7' fill='%2316A34A'/><path d='M 36 60 C 36 52, 64 52, 64 60 Z' fill='%2316A34A'/><rect x='34' y='66' width='32' height='3.5' rx='1.75' fill='%23E2EDE9'/><rect x='34' y='73' width='20' height='3.5' rx='1.75' fill='%23E2EDE9'/><circle cx='76' cy='90' r='17' fill='white'/><circle cx='76' cy='90' r='13.5' fill='%2316A34A'/><path d='M 70 90 L 74 94 L 82 86' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" defer></script>
+  <script src="https://js.paystack.co/v1/inline.js" defer></script>
 
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; }
@@ -768,31 +770,59 @@
             currency: orderData.currency,
             ticket_number: primaryTicket.ticket_number,
             qr_payload: primaryTicket.qr_payload,
-            status: 'confirmed',
+            status: orderData.payment_required ? 'pending' : 'confirmed',
             ticket_type_name: selectedTier.name,
             tickets: orderData.tickets || [],
           };
 
-          // If paid order (total_minor > 0), record transaction in payment ledger
-          if (orderData.total_minor > 0) {
-            const txnRef = `TXN-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-            await supabase.from('payment_transactions').insert({
-              transaction_reference: txnRef,
-              order_id: orderData.order_id,
-              organization_id: org?.id || event.organization_id,
-              provider_slug: 'paystack',
-              amount_minor: orderData.total_minor,
-              currency: orderData.currency || 'NGN',
-              customer_email: email,
-              customer_name: `${firstName} ${lastName}`.trim(),
-              status: 'initiated',
-            });
+          // Paid order: collect payment via Paystack test/live checkout & verify server-side
+          if (orderData.payment_required) {
+            const paystackKey = import.meta?.env?.VITE_PAYSTACK_PUBLIC_KEY
+              || document.querySelector('meta[name="paystack-public-key"]')?.content?.trim();
 
-            // Confirm payment & credit organizer balance
-            await supabase.rpc('record_successful_payment', {
-              p_transaction_ref: txnRef,
-              p_gateway_ref: `GTW-${Date.now()}`,
-              p_metadata: { channel: 'card', simulated: true },
+            if (!paystackKey || paystackKey.includes('placeholder')) {
+              throw new Error('Paystack public key is not configured. Add your pk_test_... key to <meta name="paystack-public-key"> in register.html.');
+            }
+            if (!window.PaystackPop) {
+              throw new Error('Paystack checkout failed to load. Please refresh and try again.');
+            }
+
+            await new Promise((resolve, reject) => {
+              const handler = window.PaystackPop.setup({
+                key: paystackKey,
+                email,
+                amount: orderData.amount_minor,
+                currency: orderData.currency || 'NGN',
+                ref: orderData.transaction_reference,
+                metadata: {
+                  custom_fields: [
+                    { display_name: 'Event', variable_name: 'event_title', value: event.title },
+                    { display_name: 'Order #', variable_name: 'order_number', value: orderData.order_number },
+                  ],
+                },
+                callback: async () => {
+                  try {
+                    const { data: verified, error: verifyErr } = await supabase.functions.invoke('verify-payment', {
+                      body: { transaction_reference: orderData.transaction_reference },
+                    });
+                    if (verifyErr) throw new Error(verifyErr.message);
+                    if (!verified?.success) throw new Error(verified?.message || 'Payment verification failed');
+
+                    const confirmedTicket = verified.tickets?.[0] || {};
+                    result.status = 'confirmed';
+                    result.ticket_number = confirmedTicket.ticket_number || result.ticket_number;
+                    result.qr_payload = confirmedTicket.qr_payload || result.qr_payload;
+                    result.tickets = verified.tickets || result.tickets;
+                    resolve();
+                  } catch (vErr) {
+                    reject(vErr);
+                  }
+                },
+                onClose: () => {
+                  reject(new Error('Payment cancelled. Your tickets are reserved for 30 minutes — submit again to complete payment.'));
+                },
+              });
+              handler.openIframe();
             });
           }
         } else {

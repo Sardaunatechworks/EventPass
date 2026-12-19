@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "npx serve . -p 3000 --cors",
     "start": "npx serve . -p 3000 --cors",
-    "deploy:functions": "supabase functions deploy send-email && supabase functions deploy generate-certificate && supabase functions deploy verify-ticket && supabase functions deploy create-staff",
+    "deploy:functions": "supabase functions deploy send-email && supabase functions deploy generate-certificate && supabase functions deploy verify-ticket && supabase functions deploy create-staff && supabase functions deploy payment-webhook --no-verify-jwt && supabase functions deploy verify-payment --no-verify-jwt",
     "db:push": "supabase db push",
     "db:reset": "supabase db reset"
   },

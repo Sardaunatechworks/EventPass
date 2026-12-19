@@ -104,20 +104,36 @@ serve(async (req: Request) => {
       });
     }
 
-    // Get auth user for check-in attribution
+    // Require authenticated staff user and enforce event operator permissions via userClient
     const authHeader = req.headers.get('Authorization');
-    let checkedInByUserId: string | null = null;
-
-    if (authHeader) {
-      const userClient = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY')!, {
-        global: { headers: { Authorization: authHeader } },
+    if (!authHeader) {
+      return new Response(JSON.stringify({
+        success: false,
+        error: 'UNAUTHORIZED',
+        message: 'Staff authentication required',
+      }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
-      const { data: { user } } = await userClient.auth.getUser();
-      checkedInByUserId = user?.id || null;
     }
 
-    // Call atomic check-in function
-    const { data: result, error } = await supabase
+    const userClient = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: { user }, error: userError } = await userClient.auth.getUser();
+    if (userError || !user) {
+      return new Response(JSON.stringify({
+        success: false,
+        error: 'UNAUTHORIZED',
+        message: 'Invalid or expired staff session',
+      }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Call atomic check-in function as the authenticated staff user
+    const { data: result, error } = await userClient
       .rpc('checkin_by_ticket', {
         p_ticket_number: ticketData.tc,
         p_event_id: event_id,

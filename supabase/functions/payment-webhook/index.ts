@@ -7,12 +7,31 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const PAYSTACK_SECRET_KEY = Deno.env.get('PAYSTACK_SECRET_KEY') || '';
+const FLUTTERWAVE_WEBHOOK_HASH = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH') || '';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-paystack-signature, verif-hash',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
+
+async function verifyPaystackSignature(rawBody: string, signature: string | null): Promise<boolean> {
+  if (!PAYSTACK_SECRET_KEY || !signature) return false;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(PAYSTACK_SECRET_KEY),
+    { name: 'HMAC', hash: 'SHA-512' },
+    false,
+    ['sign']
+  );
+  const sigBuffer = await crypto.subtle.sign('HMAC', key, encoder.encode(rawBody));
+  const computedHex = Array.from(new Uint8Array(sigBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return computedHex.toLowerCase() === signature.toLowerCase();
+}
 
 serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -31,9 +50,6 @@ serve(async (req: Request) => {
       });
     }
 
-    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
-
-    // Identify provider: Paystack vs Flutterwave
     const paystackSignature = req.headers.get('x-paystack-signature');
     const flutterwaveHash = req.headers.get('verif-hash');
 
@@ -42,24 +58,46 @@ serve(async (req: Request) => {
     let txnReference: string | null = null;
     let gatewayReference: string | null = null;
     let idempotencyKey: string | null = null;
+    let amountMinor: number | null = null;
+    let currency: string | null = null;
 
     if (paystackSignature || body.event) {
       provider = 'paystack';
+      if (!(await verifyPaystackSignature(rawBody, paystackSignature))) {
+        return new Response(JSON.stringify({ error: 'Invalid Paystack webhook signature' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
       eventType = body.event;
       txnReference = body.data?.reference || null;
       gatewayReference = body.data?.id ? String(body.data.id) : null;
+      amountMinor = typeof body.data?.amount === 'number' ? body.data.amount : null;
+      currency = body.data?.currency || null;
       idempotencyKey = `paystack-${eventType}-${txnReference || body.data?.id || Date.now()}`;
     } else if (flutterwaveHash || body.tx_ref || body.data?.tx_ref) {
       provider = 'flutterwave';
+      if (!FLUTTERWAVE_WEBHOOK_HASH || flutterwaveHash !== FLUTTERWAVE_WEBHOOK_HASH) {
+        return new Response(JSON.stringify({ error: 'Invalid Flutterwave webhook signature' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
       eventType = body.event || 'charge.completed';
       txnReference = body.data?.tx_ref || body.tx_ref || null;
       gatewayReference = body.data?.id ? String(body.data.id) : null;
+      const flwAmount = body.data?.amount ?? body.amount;
+      amountMinor = typeof flwAmount === 'number' ? Math.round(flwAmount * 100) : null;
+      currency = body.data?.currency || body.currency || null;
       idempotencyKey = `flw-${eventType}-${txnReference || body.data?.id || Date.now()}`;
+    } else {
+      return new Response(JSON.stringify({ error: 'Unrecognized payment provider' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
-    if (!idempotencyKey) {
-      idempotencyKey = `webhook-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
-    }
+    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 
     // 1. Idempotency Check in payment_webhook_events
     const { data: existingEvent } = await supabase
@@ -102,6 +140,8 @@ serve(async (req: Request) => {
       const { data: recordResult, error: rpcError } = await supabase.rpc('record_successful_payment', {
         p_transaction_ref: txnReference,
         p_gateway_ref: gatewayReference,
+        p_amount_minor: amountMinor,
+        p_currency: currency,
         p_metadata: {
           webhook_event_id: recordedEvent?.id,
           provider,
@@ -110,26 +150,26 @@ serve(async (req: Request) => {
         },
       });
 
-      if (rpcError) {
-        console.error('RPC record_successful_payment error:', rpcError);
-        await supabase
-          .from('payment_webhook_events')
-          .update({ status: 'failed', error_log: rpcError.message })
-          .eq('id', recordedEvent.id);
-      } else {
+      if (rpcError || !recordResult?.success) {
+        const errMsg = rpcError?.message || recordResult?.message || 'Payment confirmation failed';
+        console.error('RPC record_successful_payment error:', errMsg);
+        if (recordedEvent) {
+          await supabase
+            .from('payment_webhook_events')
+            .update({ status: 'failed', error_log: errMsg })
+            .eq('id', recordedEvent.id);
+        }
+      } else if (recordedEvent) {
         await supabase
           .from('payment_webhook_events')
           .update({ status: 'processed', processed_at: new Date().toISOString() })
           .eq('id', recordedEvent.id);
       }
-    } else {
-      // Ignored non-payment event (e.g. refund notifications or transfer events)
-      if (recordedEvent) {
-        await supabase
-          .from('payment_webhook_events')
-          .update({ status: 'ignored', processed_at: new Date().toISOString() })
-          .eq('id', recordedEvent.id);
-      }
+    } else if (recordedEvent) {
+      await supabase
+        .from('payment_webhook_events')
+        .update({ status: 'ignored', processed_at: new Date().toISOString() })
+        .eq('id', recordedEvent.id);
     }
 
     return new Response(JSON.stringify({

@@ -105,28 +105,36 @@
 
 ---
 
-### Phase 5: Event Operations & Offline Check-In (In Progress)
-- [ ] Create migration `019_event_operations_v2.sql`:
-  - [ ] `event_gates` table (`id`, `event_id`, `organization_id`, `name`, `code`, `is_active`, `created_at`).
-  - [ ] `checkin_devices` table (`id`, `event_id`, `device_identifier`, `device_name`, `staff_user_id`, `gate_id`, `last_sync_at`).
-  - [ ] `checkin_sync_batches` table (`id`, `event_id`, `device_id`, `device_name`, `staff_user_id`, `gate_id`, `synced_count`, `conflict_count`, `batch_payload`).
-  - [ ] Alter `attendance` table: add `gate_id`, `device_id`, `sync_status` (`online`, `offline_synced`), `scanned_at`.
-  - [ ] Atomic RPC `process_offline_checkin_batch` with conflict detection (first-scanned-wins vs duplicate notification).
-  - [ ] RPC `get_event_gates` and `manage_event_gate`.
-  - [ ] RLS policies allowing event-specific checkers and staff to access gates, check-in, and offline batch sync.
-- [ ] Implement `src/services/offline-checkin.service.js`:
-  - [ ] IndexedDB caching layer (`eventpass_offline_v1`) for offline ticket manifests and scan queue.
-  - [ ] Network status monitoring with automatic batch synchronization when back online.
-  - [ ] Conflict resolution store and discrepancy reporting.
-  - [ ] Audio/vibration validation feedback triggers.
-- [ ] Upgrade `src/services/attendance.service.js` with gate support and offline batch processing.
-- [ ] Upgrade `src/modules/attendance/attendance.js`:
-  - [ ] Active Gate selector with on-the-fly gate creation for organizers.
-  - [ ] Offline status indicator pill (`🟢 Online` / `🟠 Offline (X queued)` / `🔄 Syncing...`).
-  - [ ] "Download Offline Cache" button for low-connectivity venues.
-  - [ ] "Sync Now" button with immediate batch sync and result summary toast.
-  - [ ] Conflict resolution modal displaying conflicting scans with timestamps and previous check-in info.
-- [ ] Update `src/modules/events/event-detail.js` with Gates management card.
+### Phase 5: Event Operations & Offline Check-In (Complete)
+- [x] Create migration `019_event_operations_v2.sql`:
+  - [x] `event_gates` table (`id`, `event_id`, `organization_id`, `name`, `code`, `is_active`, `created_at`).
+  - [x] `checkin_devices` table (`id`, `event_id`, `device_identifier`, `device_name`, `staff_user_id`, `gate_id`, `last_sync_at`).
+  - [x] `checkin_sync_batches` table (`id`, `event_id`, `device_id`, `device_name`, `staff_user_id`, `gate_id`, `synced_count`, `conflict_count`, `batch_payload`).
+  - [x] Alter `attendance` table: add `gate_id`, `device_id`, `sync_status` (`online`, `offline_synced`), `scanned_at`.
+  - [x] Atomic RPC `process_offline_checkin_batch` with conflict detection (first-scanned-wins vs duplicate notification).
+  - [x] RPC `get_event_operations_summary` and gate management policies.
+  - [x] RLS policies allowing event-specific checkers and staff to access gates, check-in, and offline batch sync.
+- [x] Implement `src/services/offline-checkin.service.js`:
+  - [x] IndexedDB caching layer (`eventpass_offline_v1`) for offline ticket manifests and scan queue.
+  - [x] Network status monitoring with automatic batch synchronization when back online.
+  - [x] Conflict resolution store and discrepancy reporting.
+  - [x] Audio/vibration validation feedback triggers.
+- [x] Upgrade `src/services/attendance.service.js` with gate support and offline batch processing.
+- [x] Upgrade `src/modules/attendance/attendance.js`:
+  - [x] Active Gate selector with on-the-fly gate creation for organizers.
+  - [x] Offline status indicator pill (`Online` / `Offline (X queued)` / `Syncing...`).
+  - [x] "Download Offline Cache" button for low-connectivity venues.
+  - [x] "Sync Now" button with immediate batch sync and result summary toast.
+  - [x] Conflict resolution modal displaying conflicting scans with timestamps and previous check-in info.
+- [x] Update `src/modules/events/event-detail.js` with Gates management card.
+
+### Security Hardening & Paystack Test-Mode Checkout (Complete)
+- [x] Create migration `020_security_hardening.sql`:
+  - [x] Restrict `record_successful_payment` & `release_expired_orders` to `service_role`; add `expires_at` hold window for unpaid orders.
+  - [x] Enforce `is_org_admin` on `get_organizer_financial_summary`, authenticated email match on `get_attendee_wallet` / `transfer_ticket`, and `can_operate_event` on check-in RPCs.
+  - [x] Drop legacy unauthenticated 4-arg `checkin_by_ticket` overload and `registrations_event_id_participant_id_key` constraint.
+- [x] Add `supabase/functions/verify-payment/index.ts` and HMAC signature verification in `payment-webhook/index.ts`.
+- [x] Wire Paystack checkout in `register.html`, `src/services/payments.service.js`, and magic-link auth in `wallet.html`.
 
 ---
 

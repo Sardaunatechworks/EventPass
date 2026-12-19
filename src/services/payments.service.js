@@ -65,17 +65,15 @@ export const PaymentsService = {
   },
 
   /**
-   * Record payment success atomically and credit organizer balance.
+   * Verify payment server-side via the verify-payment Edge Function.
    */
-  async recordSuccess({ transactionRef, gatewayRef = null, metadata = {} }) {
-    const { data, error } = await supabase.rpc('record_successful_payment', {
-      p_transaction_ref: transactionRef,
-      p_gateway_ref: gatewayRef,
-      p_metadata: metadata,
+  async verifyPayment(transactionRef) {
+    const { data, error } = await supabase.functions.invoke('verify-payment', {
+      body: { transaction_reference: transactionRef },
     });
 
     if (error) throw new Error(error.message);
-    if (!data.success) throw new Error(data.message || data.error);
+    if (!data?.success) throw new Error(data?.message || data?.error || 'Payment verification failed');
     return data;
   },
 
@@ -157,18 +155,7 @@ export const PaymentsService = {
     onError,
   }) {
     if (providerSlug === 'mock') {
-      // Simulate fast checkout confirmation for sandbox/mock
-      try {
-        const result = await this.recordSuccess({
-          transactionRef: transaction.transaction_reference,
-          gatewayRef: `MOCK-${Date.now()}`,
-          metadata: { provider: 'mock_sandbox', simulated: true },
-        });
-        if (onSuccess) onSuccess(result);
-      } catch (err) {
-        if (onError) onError(err);
-      }
-      return;
+      throw new Error('Mock payment gateway is disabled.');
     }
 
     if (providerSlug === 'paystack') {
@@ -192,13 +179,9 @@ export const PaymentsService = {
             { display_name: 'Order ID', variable_name: 'order_id', value: transaction.order_id },
           ],
         },
-        callback: async (response) => {
+        callback: async () => {
           try {
-            const confirmed = await PaymentsService.recordSuccess({
-              transactionRef: transaction.transaction_reference,
-              gatewayRef: response.reference || response.trxref,
-              metadata: response,
-            });
+            const confirmed = await PaymentsService.verifyPayment(transaction.transaction_reference);
             if (onSuccess) onSuccess(confirmed);
           } catch (err) {
             if (onError) onError(err);
