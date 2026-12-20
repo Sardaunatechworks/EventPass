@@ -1090,4 +1090,16 @@ GRANT EXECUTE ON FUNCTION create_ticket_order(UUID, TEXT, TEXT, TEXT, JSONB, JSO
 -- Payment ledger / webhook tables are written only by the server
 REVOKE INSERT, UPDATE, DELETE ON payment_transactions, payment_webhook_events, organizer_balances FROM anon, authenticated;
 
+-- ────────────────────────────────────────────────────────────
+-- 10. Fix orders RLS policy (avoid querying auth.users directly,
+--     which throws "permission denied for table users" for clients)
+-- ────────────────────────────────────────────────────────────
+DROP POLICY IF EXISTS "Users can view their own orders" ON orders;
+CREATE POLICY "Users can view their own orders"
+  ON orders FOR SELECT
+  USING (
+    user_id = auth.uid()
+    OR lower(customer_email) = lower(COALESCE(auth.jwt() ->> 'email', ''))
+  );
+
 NOTIFY pgrst, 'reload schema';
