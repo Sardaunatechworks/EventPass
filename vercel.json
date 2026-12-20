@@ -3,7 +3,9 @@
   "name": "eventpass",
   "rewrites": [
     { "source": "/admin", "destination": "/app.html" },
+    { "source": "/app", "destination": "/app.html" },
     { "source": "/app/:path*", "destination": "/app.html" },
+    { "source": "/reset-password", "destination": "/reset-password.html" },
     { "source": "/register/:path*", "destination": "/register.html" },
     { "source": "/verify/:path*", "destination": "/verify.html" }
   ],

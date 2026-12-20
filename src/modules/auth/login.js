@@ -181,8 +181,8 @@ export function renderForgotPassword(container) {
       await AuthService.resetPassword(email);
       msgEl.style.display = 'none';
       openModal({
-        title: 'Reset Link Sent',
-        content: `<p class="text-secondary" style="line-height:1.6;">A password reset link has been successfully sent to <strong>${email}</strong>. Please check your inbox and follow the instructions to reset your password.</p>`,
+        title: 'Check Your Email',
+        content: `<p class="text-secondary" style="line-height:1.6;">If an account exists for <strong>${email}</strong>, a password reset link has been sent. Please check your inbox (and spam folder) and follow the instructions to reset your password.</p>`,
         size: 'sm',
         dismissOnBackdrop: false,
         actions: [

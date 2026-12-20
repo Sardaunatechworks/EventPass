@@ -80,16 +80,8 @@ export const AuthService = {
    * Send password reset email.
    */
   async resetPassword(email) {
-    // Verify email exists in the database first
-    const { data: exists, error: checkError } = await supabase.rpc('check_email_exists', { p_email: email });
-    if (checkError) {
-      throw new Error('Error checking email. Please try again.');
-    }
-    if (!exists) {
-      throw new Error('Email address not found.');
-    }
-
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    const normalized = email.trim().toLowerCase();
+    const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
       redirectTo: `${window.location.origin}/reset-password.html`,
     });
     if (error) throw new Error(error.message);
